@@ -1,0 +1,284 @@
+/*
+ * RadioTEDU Altbar
+ * Applies only once the script has rearranged the bar and added .rt-ab to it; without the script the theme's own bar stays.
+ * Look: the site's own language (black, #ed1c24, square corners, hard red shadow, Albert Sans).
+ */
+
+/*
+ * A card floating in the middle of the bottom edge. The theme's bar itself shrinks to a thin, invisible strip along that edge:
+ * the winter plugin lays its snow on top of the bar, so the snow lies on the ground and the snowmen stand beside the card.
+ */
+.rt-player.rt-ab {
+    --ab-red: #ed1c24;
+    --ab-ink: #111113;
+    --ab-line: rgba(255, 255, 255, .16);
+    --ab-soft: rgba(255, 255, 255, .1);
+    --ab-muted: #b9b9b4;
+    --ab-btn: 42px;
+    --ab-height: 72px;
+    --ab-gap: 20px;  /* from the card to the bottom of the window */
+    --ab-width: 960px;
+    --ab-rise: 28px; /* from the top of a button to the bottom of its panel, clearing the edge of the card */
+    z-index: 953; /* above the snowmen (952) */
+    display: block; height: 10px; padding: 0; border: 0; background: none !important; box-shadow: none; color: #fff; overflow: visible; pointer-events: none;
+}
+/* A panel somebody has just opened comes before the cookie notice (10000) and the install prompt (99995): behind them the button would seem dead. */
+.rt-player.rt-ab:has([aria-expanded="true"]:not(.rt-np-launch)) { z-index: 99996; }
+/* The now playing view reads the bar's height to keep clear of it, and pushes the bar out by that much. */
+/* Its page has no scrollbar; the bar leaves that place free. Not with a border: browsers round those, and the card would move a hair. */
+.rt-np-open .rt-player.rt-ab { height: calc(var(--ab-height) + var(--ab-gap) + 12px); right: var(--rt-np-gap, 0px); border-right: 0; }
+.rt-ab-card {
+    position: absolute; left: 50%; bottom: var(--ab-gap); transform: translateX(-50%); width: min(100% - 32px, var(--ab-width)); height: var(--ab-height);
+    display: grid;
+    /* Equal outer columns: the play button sits in the exact middle whatever is on either side. */
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-rows: 100%; gap: 12px;
+    background: var(--ab-ink); color: #fff; outline: 1px solid var(--ab-line); box-shadow: 6px 6px 0 var(--ab-red), 0 10px 40px rgba(0, 0, 0, .35); pointer-events: auto;
+}
+.rt-ab .rt-player__status { right: auto; left: 50%; bottom: calc(var(--ab-gap) + var(--ab-height) + 12px); transform: translateX(-50%); white-space: nowrap; }
+.rt-ab :is(button, input):focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.rt-ab .rt-player__quality .rt-player__quality-btn:focus-visible { outline: 2px solid #fff !important; } /* the theme takes it away */
+
+/* ---- The cover's colours, faintly behind the song ---- */
+.rt-ab-tint { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+.rt-ab-tint i {
+    position: absolute; left: -40px; top: -100px; width: 420px; height: 270px;
+    background: center / cover no-repeat; filter: blur(50px) saturate(1.4); opacity: .38;
+    -webkit-mask-image: linear-gradient(to right, #000 25%, transparent); mask-image: linear-gradient(to right, #000 25%, transparent);
+}
+.rt-ab-left, .rt-ab-center, .rt-ab .rt-player__actions { position: relative; z-index: 1; }
+
+/* ---- How far the song is ---- */
+.rt-ab-progress { position: absolute; z-index: 2; top: 0; left: 0; right: 0; height: 2px; background: rgba(255, 255, 255, .16); pointer-events: none; }
+.rt-ab-progress[hidden] { display: none; }
+.rt-ab-progress i { display: block; height: 100%; background: var(--ab-red); transform: scaleX(0); transform-origin: left; }
+.rt-ab-progress.is-gliding i { transition: transform 1s linear; }
+/* A podcast has its own timeline, except on phones. */
+@media (min-width: 680px) { .rt-ab[data-kind="podcast"] .rt-ab-progress { display: none; } }
+
+/* ---- Left: cover, song, like, shop ---- */
+.rt-ab-left { display: flex; align-items: center; gap: 2px; min-width: 0; height: 100%; }
+.rt-ab .rt-player__art { flex: none; width: auto; height: 100%; aspect-ratio: 1; margin: 0; border-radius: 0; background: #0b0b0c; }
+.rt-ab .rt-player__art img { width: 100%; height: 100%; object-fit: cover; transition: transform .35s cubic-bezier(.2, .75, .25, 1); }
+.rt-ab .rt-player__identity { flex: 0 1 auto; min-width: 0; max-width: 340px; display: grid; justify-content: stretch; gap: 2px; margin: 0 6px 0 14px; text-align: left; }
+.rt-ab-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rt-ab .rt-player__eyebrow { flex: none; margin: 0; color: #ff4d54; font-size: .62rem; line-height: 1.3; font-weight: 900; letter-spacing: .1em; }
+.rt-ab-chip { padding: 2px 7px; background: rgba(255, 255, 255, .14); color: #fff; font-size: .62rem; line-height: 1.4; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-ab-chip:empty { display: none; }
+.rt-ab .rt-player__identity strong { font-size: 1rem; line-height: 1.25; font-weight: 800; letter-spacing: -.01em; color: #fff; }
+.rt-ab .rt-player__identity > span:last-child { font-size: .8rem; line-height: 1.3; color: var(--ab-muted); }
+
+/* ---- Buttons ---- */
+.rt-player.rt-ab .rt-ab-left .rt-icon-button, .rt-ab .rt-icon-button {
+    flex: none; width: var(--ab-btn) !important; height: var(--ab-btn) !important; min-width: 0 !important;
+    display: grid !important; place-items: center; padding: 0 !important;
+    border: 0 !important; border-radius: 0 !important; background: transparent !important; color: #fff !important; cursor: pointer;
+    transition: background-color .18s, color .18s, transform .12s;
+}
+.rt-ab .rt-icon-button svg { width: 22px !important; height: 22px !important; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.rt-player.rt-ab .rt-ab-left .rt-icon-button:is(:hover, [aria-expanded="true"]), .rt-ab .rt-icon-button:is(:hover, [aria-expanded="true"]) { background: var(--ab-soft) !important; }
+.rt-ab .rt-icon-button:active { transform: scale(.94); }
+.rt-ab .rt-icon-button:disabled { opacity: .35; cursor: default; background: transparent !important; transform: none; }
+.rt-player.rt-ab .rt-ab-left [data-rt-player-favorite].is-active { color: var(--ab-red) !important; }
+.rt-ab [data-rt-player-favorite].is-active svg { fill: currentColor; }
+
+/* ---- Middle: previous, play, next ---- */
+.rt-ab-center { display: grid; justify-items: center; align-content: center; height: 100%; }
+.rt-ab .rt-player__controls { display: flex; align-items: center; gap: 12px; order: 0; }
+/* The home page's studio card in small: black square, white frame, hard red shadow. Pressing it pushes it into its shadow. */
+.rt-ab .rt-player__main, .rt-ab .rt-player__main:hover {
+    --ab-drop: 4px;
+    flex: none; box-sizing: border-box; width: 42px; height: 42px; border: 2px solid currentColor; border-radius: 0; color: #fff;
+    background: #111113 !important; /* dark mode paints it red again otherwise */
+    box-shadow: var(--ab-drop) var(--ab-drop) 0 #ed1c24; transition: transform .15s, box-shadow .15s;
+}
+.rt-ab .rt-player__main { transform: none; }
+.rt-ab .rt-player__main:hover { transform: translate(2px, 2px); box-shadow: calc(var(--ab-drop) - 2px) calc(var(--ab-drop) - 2px) 0 #ed1c24; }
+.rt-ab .rt-player__main:active { transform: translate(var(--ab-drop), var(--ab-drop)); box-shadow: 0 0 0 #ed1c24; }
+.rt-ab .rt-player__main svg { width: 24px; height: 24px; }
+.rt-ab.is-buffering .rt-player__main svg { animation: rt-ab-wait .7s ease-in-out infinite alternate; }
+@keyframes rt-ab-wait { to { opacity: .35; } }
+.rt-ab-step { display: grid; place-items: center; width: var(--ab-btn); height: var(--ab-btn); padding: 0; border: 0; border-radius: 0; background: none; color: #fff; cursor: pointer; transition: background-color .18s; }
+.rt-ab-step:hover { background: var(--ab-soft); }
+.rt-ab-step svg { width: 22px; height: 22px; fill: currentColor; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: miter; }
+
+/* Podcasts are seekable: there the same places hold -15 / +30 and the timeline. */
+.rt-ab .rt-player__skip, .rt-ab .rt-player__timeline { display: none; }
+.rt-ab[data-kind="podcast"] .rt-ab-step { display: none !important; }
+.rt-ab[data-kind="podcast"] .rt-player__skip { display: grid; place-items: center; width: 44px; height: 44px; font-size: .8rem; color: #fff; }
+.rt-ab[data-kind="podcast"] :is(.rt-player__main, .rt-player__main:hover) { --ab-drop: 3px; width: 34px; height: 34px; }
+.rt-ab[data-kind="podcast"] .rt-player__main svg { width: 20px; height: 20px; }
+.rt-ab[data-kind="podcast"] .rt-player__skip { height: 40px; }
+.rt-ab[data-kind="podcast"] .rt-player__timeline { display: grid; grid-template-columns: 44px 1fr 44px; width: min(30vw, 300px); font-size: .72rem; text-align: center; }
+
+/* ---- Right: volume, quality, stations, now playing ---- */
+.rt-ab .rt-player__actions { display: flex; justify-content: flex-end; align-items: center; gap: 2px; padding-right: 12px; }
+.rt-ab .rt-ab-vol { order: 1; }
+.rt-ab .rt-player__quality { order: 2; }
+.rt-ab .rt-ab-stations { order: 3; }
+.rt-ab .rt-ab-more { order: 4; }
+.rt-ab .rt-miniplayer-open { order: 5; }
+.rt-ab .rt-np-launch { order: 6; }
+/* Quality and shop have their own buttons; where there is no room for them they move behind the three dots. */
+.rt-ab .rt-ab-more { display: none; }
+/* Their work is done by the volume button, the now playing view and its lyrics. */
+.rt-ab .rt-player__actions > :is(.rt-volume, .rt-player__expand, .rt-player__lyrics-toggle) { display: none !important; }
+.rt-ab .rt-miniplayer-open[hidden] { display: none !important; }
+
+/* The theme's own lyrics window opened by itself over the page; the now playing view shows the same lyrics, in time with the song. */
+.rt-ab .rt-player__lyrics { display: none !important; }
+
+.rt-ab .rt-player__store[hidden], .rt-ab .rt-player__quality[hidden] { display: block !important; }
+.rt-ab .rt-player__quality .rt-player__quality-btn {
+    height: 36px !important; min-width: 62px !important; margin: 0 4px; border: 1px solid var(--ab-line) !important; border-radius: 0 !important;
+    background: transparent !important; color: #fff !important; font-size: .78rem !important; box-shadow: none !important;
+}
+.rt-ab .rt-player__quality .rt-player__quality-btn:is(:hover, [aria-expanded="true"]) { background: var(--ab-soft) !important; border-color: rgba(255, 255, 255, .4) !important; }
+.rt-ab .rt-player__quality .rt-player__quality-btn.is-flac { border-color: var(--ab-red) !important; background: var(--ab-red) !important; }
+.rt-ab .rt-player__quality .rt-player__quality-btn svg { width: 18px !important; height: 18px !important; opacity: 1 !important; rotate: 180deg; transition: rotate .2s; }
+.rt-ab .rt-player__quality .rt-player__quality-btn[aria-expanded="true"] svg { rotate: 0deg; }
+/* This station has a single quality: the button stays in its place, but there is nothing to choose. */
+.rt-ab .rt-player__quality .rt-player__quality-btn:disabled { opacity: .4; cursor: default !important; background: transparent !important; border-color: var(--ab-line) !important; }
+.rt-ab .rt-player__quality-btn:disabled .rt-player__quality-label { font-size: 0; }
+.rt-ab .rt-player__quality-btn:disabled .rt-player__quality-label::after { content: "HQ"; font-size: .78rem; }
+.rt-ab .rt-player__quality-btn:disabled svg { display: none !important; }
+
+/* ---- Panels ---- */
+.rt-ab-panel, .rt-ab .rt-player__quality .rt-player__quality-menu, .rt-ab .rt-player__store .rt-player__store-menu {
+    border: 1px solid var(--ab-line) !important; border-radius: 0 !important; background: var(--ab-ink) !important; color: #fff !important;
+    box-shadow: 6px 6px 0 var(--ab-red) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+}
+.rt-ab .rt-player__quality .rt-player__quality-menu { bottom: calc(100% + var(--ab-rise) + 4px) !important; right: 0 !important; min-width: 240px !important; }
+.rt-ab .rt-player__quality-opt { min-height: 44px !important; border-radius: 0 !important; font-size: .82rem !important; }
+.rt-ab .rt-player__quality-opt .rt-quality-desc { font-size: .74rem !important; color: var(--ab-muted) !important; }
+.rt-ab .rt-player__store .rt-player__store-menu { position: absolute; left: 0; right: auto; bottom: calc(100% + var(--ab-rise)); min-width: 220px; padding: 6px; }
+.rt-ab .rt-player__store-menu a { display: flex; align-items: center; min-height: 44px; padding: 6px 12px; color: #fff; font-size: .82rem; font-weight: 700; text-decoration: none; }
+.rt-ab .rt-player__store-menu a[hidden] { display: none; }
+.rt-ab .rt-player__store-menu a:is(:hover, :focus-visible) { background: var(--ab-soft); color: #fff; }
+
+/* Volume: the padding below the panel bridges the way up, so the mouse never leaves on its way to the slider. */
+.rt-ab-vol, .rt-ab-stations { position: relative; }
+.rt-ab-vol-pop {
+    position: absolute; left: 50%; bottom: 100%; padding: 0 12px var(--ab-rise); visibility: hidden; opacity: 0;
+    transform: translate(-50%, 8px); transition: opacity .16s, transform .2s cubic-bezier(.2, .75, .25, 1), visibility 0s .2s;
+}
+.rt-ab-vol.is-open .rt-ab-vol-pop { visibility: visible; opacity: 1; transform: translate(-50%, 0); transition-delay: 0s; }
+.rt-ab-vol .rt-ab-panel { display: flex; align-items: center; gap: 14px; width: 204px; height: 40px; padding: 0 14px 0 16px; box-shadow: 3px 3px 0 var(--ab-red) !important; }
+.rt-ab-vol output { width: 34px; flex: none; text-align: right; font-size: .74rem; font-weight: 600; color: var(--ab-muted); font-variant-numeric: tabular-nums; }
+/* The line is drawn by elements of its own: the dark mode plugin copies every colour rule once, and would freeze a gradient that follows the volume. */
+.rt-ab-track { position: relative; flex: 1; min-width: 0; }
+.rt-ab-track::before, .rt-ab-track i { content: ""; position: absolute; left: 0; top: calc(50% - 1px); height: 2px; }
+.rt-ab-track::before { right: 0; background: #6d6d70; }
+.rt-ab-track i { background: var(--ab-red); }
+.rt-player.rt-ab .rt-ab-vol input[type="range"] {
+    position: relative; display: block; width: 100%; height: 38px; margin: 0; padding: 0; border: 0; background: none; cursor: pointer; touch-action: none;
+    -webkit-appearance: none; appearance: none;
+}
+.rt-ab-vol input::-webkit-slider-runnable-track { height: 16px; background: none; }
+.rt-ab-vol input::-moz-range-track { height: 16px; background: none; }
+.rt-ab-vol input::-webkit-slider-thumb { -webkit-appearance: none; box-sizing: border-box; width: 7px; height: 16px; border: 0; border-radius: 0; background: #fff !important; box-shadow: none; transition: transform .15s; }
+.rt-ab-vol input::-moz-range-thumb { box-sizing: border-box; width: 7px; height: 16px; border: 0; border-radius: 0; background: #fff !important; box-shadow: none; transition: transform .15s; }
+.rt-ab-vol input:is(:hover, :active)::-webkit-slider-thumb { transform: scaleY(1.3); }
+.rt-ab-vol input:is(:hover, :active)::-moz-range-thumb { transform: scaleY(1.3); }
+.rt-ab-vol-btn .wave, .rt-ab-vol-btn .cross { display: none; }
+.rt-ab-vol[data-level="low"] .wave1, .rt-ab-vol[data-level="high"] .wave, .rt-ab-vol[data-level="off"] .cross { display: inline; }
+.rt-ab .rt-ab-vol[data-level="off"] .rt-ab-vol-btn { color: #ff4d54 !important; }
+
+/* The three dots */
+.rt-ab-more { position: relative; }
+.rt-ab-menu { position: absolute; right: 0; bottom: calc(100% + var(--ab-rise)); width: 264px; padding: 14px 16px 10px; }
+.rt-ab-menu[hidden], .rt-ab-menu [hidden] { display: none !important; }
+.rt-player.rt-ab .rt-ab-menu h2 { margin: 0 0 8px; color: #fff; font-size: .72rem; line-height: 1.3; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; }
+.rt-ab-tiers { display: flex; margin-bottom: 14px; border: 1px solid var(--ab-line); }
+.rt-ab-menu button { border: 0; border-radius: 0; background: none; color: #fff; font: inherit; font-size: .84rem; font-weight: 800; cursor: pointer; }
+.rt-ab-menu button:hover { background: var(--ab-soft); }
+.rt-ab-tiers button { flex: 1; height: 40px; }
+.rt-ab-tiers button[aria-pressed="true"] { background: var(--ab-red); }
+.rt-ab-buy button { display: block; width: calc(100% + 16px); margin: 0 -8px; padding: 0 8px; height: 40px; text-align: left; }
+.rt-ab-menu p { margin: 0 0 6px; color: var(--ab-muted); font-size: .82rem; }
+
+/* Stations */
+.rt-ab-list { position: absolute; right: 0; bottom: calc(100% + var(--ab-rise)); width: 336px; max-width: calc(100vw - 32px); }
+.rt-ab-list[hidden] { display: none; }
+.rt-player.rt-ab .rt-ab-list h2 { margin: 0; padding: 14px 16px 10px; color: #fff; font-size: .72rem; line-height: 1.3; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; }
+.rt-ab-list ul { list-style: none; margin: 0 0 6px; padding: 0 0 0 4px; max-height: min(168px, 100vh - 180px); overflow-y: auto; overscroll-behavior: contain; scroll-snap-type: y proximity; }
+/* The volume slider standing up: a thin line with a white, square handle and no arrows. */
+.rt-ab-list ul::-webkit-scrollbar { width: 17px; }
+.rt-ab-list ul::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+.rt-ab-list ul::-webkit-scrollbar-track { background: linear-gradient(rgba(255, 255, 255, .22), rgba(255, 255, 255, .22)) center / 2px 100% no-repeat; }
+.rt-ab-list ul::-webkit-scrollbar-thumb { min-height: 28px; border: solid transparent; border-width: 0 6px; border-radius: 0; background: #fff content-box; }
+.rt-ab-list ul::-webkit-scrollbar-thumb:is(:hover, :active) { border-width: 0 5px; }
+/* Firefox has no such parts, only a width and colours. (Elsewhere these two would switch the parts above off.) */
+@supports not selector(::-webkit-scrollbar) { .rt-ab-list ul { scrollbar-width: thin; scrollbar-color: #fff rgba(255, 255, 255, .16); padding-right: 6px; } }
+/* Three rows of 56px at a time; the rest is a scroll away. */
+.rt-ab-list li { margin: 0; scroll-snap-align: start; }
+.rt-ab-list li button { --station: #ed1c24; --fill: #ed1c24; position: relative; display: grid; grid-template-columns: 44px minmax(0, 1fr) 24px; align-items: center; gap: 12px; width: 100%; padding: 6px 10px 6px 12px; border: 0; border-radius: 0; background: transparent; color: #fff; font: inherit; font-size: .92rem; font-weight: 700; text-align: left; cursor: pointer; }
+.rt-ab-list li button:hover { background: var(--ab-soft); }
+.rt-ab-list li button::before { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 4px; background: var(--station); }
+.rt-ab-list li button[aria-current="true"] { background: var(--fill); }
+.rt-ab-list li button[aria-current="true"]::before { display: none; }
+/* The colours of the now playing view and the mini player; --fill is the same colour, darker where white text needs it. A new station is red until it gets a line here. */
+.rt-ab-list li [data-station="radiotedu-classic"] { --station: #a63aa1; --fill: #a63aa1; }
+.rt-ab-list li [data-station="radiotedu-jazz"] { --station: #cf7000; --fill: #ad5d00; }
+.rt-ab-list li [data-station="radiotedu-lofi"] { --station: #1b72ee; --fill: #1b6be0; }
+.rt-ab-list li [data-station="radiotedu-rock"] { --station: #7a3fd0; --fill: #7a3fd0; }
+.rt-ab-list li [data-station="radiotedu-spark"] { --station: #d3ec10; --fill: #d3ec10; }
+.rt-ab-list li [data-station="radiotedu-spark"][aria-current="true"] { color: #111113; }
+.rt-ab-list li [data-station="radiotedu-maincharacter"] { --station: #f0505c; --fill: #d02f3f; }
+.rt-ab-list li button:focus-visible { outline-offset: -2px; }
+.rt-ab-list img { width: 44px; height: 44px; display: block; object-fit: cover; background: #0b0b0c; }
+.rt-ab-list li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-ab-list p { margin: 0; padding: 4px 16px 18px; color: var(--ab-muted); font-size: .86rem; }
+.rt-ab-eq { display: none; align-items: flex-end; justify-content: center; gap: 3px; height: 16px; }
+[aria-current="true"] .rt-ab-eq { display: flex; }
+.rt-ab-eq i { width: 4px; height: 100%; background: currentColor; transform-origin: bottom; transform: scaleY(.3); }
+.rt-ab.is-playing .rt-ab-eq i { animation: rt-ab-eq .9s ease-in-out infinite alternate; }
+.rt-ab-eq i:nth-child(2) { animation-delay: -.5s !important; }
+.rt-ab-eq i:nth-child(3) { animation-delay: -.25s !important; }
+/* Paused: resting bars look like a "more" menu, a play sign says what a click does. */
+.rt-ab:not(.is-playing, .is-buffering) .rt-ab-eq i { display: none; }
+.rt-ab:not(.is-playing, .is-buffering) .rt-ab-eq::before { content: ""; width: 13px; height: 16px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+@keyframes rt-ab-eq { from { transform: scaleY(.25); } to { transform: scaleY(1); } }
+
+/* ---- Narrower screens ---- */
+@media (max-width: 960px) {
+    .rt-ab .rt-ab-left .rt-player__store, .rt-ab .rt-ab-left .rt-player__store[hidden], .rt-ab .rt-player__quality, .rt-ab .rt-player__quality[hidden] { display: none !important; }
+    .rt-ab .rt-ab-more { display: block; }
+}
+/* Tablets and narrow windows: the same bar with slightly smaller buttons, so that play stays in the middle. */
+@media (max-width: 820px) {
+    .rt-player.rt-ab { --ab-btn: 40px; }
+    .rt-ab-card { gap: 8px; }
+    .rt-ab .rt-player__controls { gap: 8px; }
+    .rt-ab .rt-player__identity { margin: 0 2px 0 12px; }
+    .rt-ab .rt-player__actions { gap: 0; padding-right: 8px; }
+    .rt-ab[data-kind="podcast"] .rt-player__timeline { width: 24vw; }
+}
+/* Phones: no room for a centred button. Tapping the cover or the song opens the now playing view. */
+@media (max-width: 679.98px) {
+    .rt-player.rt-ab { --ab-btn: 40px; --ab-height: 60px; --ab-gap: calc(12px + env(safe-area-inset-bottom, 0px)); --ab-rise: 22px; height: 8px; }
+    .rt-ab-card { width: calc(100% - 20px); margin-left: -2px; display: flex; gap: 2px; box-shadow: 4px 4px 0 var(--ab-red), 0 8px 30px rgba(0, 0, 0, .35); }
+    .rt-ab-left { flex: 1 1 0; gap: 0; }
+    .rt-ab .rt-player__identity { flex: 1 1 0; max-width: none; margin: 0 2px 0 10px; gap: 0; }
+    .rt-ab .rt-player__identity strong { font-size: .9rem; }
+    .rt-ab .rt-player__identity > span:last-child { font-size: .74rem; }
+    .rt-ab-chip { padding: 1px 5px; }
+    .rt-ab .rt-player__controls { gap: 0; }
+    .rt-ab .rt-player__main, .rt-ab .rt-player__main:hover, .rt-ab[data-kind="podcast"] :is(.rt-player__main, .rt-player__main:hover) { --ab-drop: 3px; width: 38px; height: 38px; margin: 0 7px 0 4px; }
+    .rt-ab .rt-player__actions { gap: 0; padding: 0 4px 0 2px; }
+    .rt-ab .rt-ab-vol, .rt-ab .rt-np-launch, .rt-ab .rt-miniplayer-open { display: none !important; }
+    .rt-ab[data-kind="podcast"] .rt-player__timeline, .rt-ab[data-kind="podcast"] .rt-player__skip { display: none; }
+    .rt-ab .rt-ab-list { right: -44px; }
+}
+@media (max-width: 600px) {
+    .rt-ab .rt-ab-step { display: none !important; }
+    .rt-ab[data-kind="station"] .rt-player__eyebrow { display: none; } /* leaves the line to the station's name */
+}
+/* The narrowest phones: the song's name needs the room more than the cover does. */
+@media (max-width: 374px) { .rt-player.rt-ab { --ab-btn: 36px; } }
+@media (max-width: 350px) { .rt-ab .rt-player__art { display: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+    .rt-ab *, .rt-ab *::after { transition: none !important; }
+    .rt-ab.is-buffering .rt-player__main svg { animation: none; opacity: .5; }
+    .rt-ab .rt-ab-eq i { animation: none !important; transform: scaleY(.6); }
+}
