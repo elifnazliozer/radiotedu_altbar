@@ -303,8 +303,9 @@
         .np:not(.is-live) .glow { opacity: 0; } /* paused: the lights go out */
         .is-settled.is-live .glow { animation-play-state: running; } /* nothing else moves while the view slides */
 
-        .top { position: relative; z-index: 2; padding: 14px 24px; }
-        .tools { display: flex; justify-content: flex-end; gap: 4px; }
+        .top { position: relative; z-index: 2; display: flex; align-items: center; padding: 14px 24px; }
+        .logo { flex: none; height: 24px; width: auto; pointer-events: none; user-select: none; -webkit-user-select: none; }
+        .tools { display: flex; gap: 4px; margin-left: auto; }
         .tool { width: 44px; height: 44px; display: grid; place-items: center; color: rgba(255, 255, 255, .85); transition: background-color .2s, color .2s; }
         .tool:hover { background: rgba(255, 255, 255, .14); color: #fff; }
         /* A speech bubble below the switch between the two looks. */
@@ -445,6 +446,7 @@
         @media (max-width: 820px) {
             .top { padding: max(10px, env(safe-area-inset-top)) 14px 6px; }
             .full { display: none; }
+            .logo { height: 20px; }
         }
         @media (max-height: 520px) { .top { padding-block: 8px; } }
         /* Little height (half a phone screen, a phone on its side): song name beside the cover instead of below it. */
@@ -499,6 +501,7 @@
                 <i class="glow g1"></i><i class="glow g2"></i><i class="glow g3"></i><i class="glow g4"></i>
             </div>
             <header class="top">
+                <img class="logo" alt="RadioTEDU" hidden>
                 <div class="tools">
                     <div class="switch"><button type="button" class="tool choice"></button><button type="button" class="hint"></button></div>
                     <button type="button" class="tool full">${ICONS.full}</button>
@@ -545,7 +548,7 @@
 
     const $ = (selector) => root.querySelector(selector);
     const el = {
-        np: $('.np'), full: $('.full'), close: $('.close'),
+        logo: $('.logo'), np: $('.np'), full: $('.full'), close: $('.close'),
         views: $('.views'), divider: $('.divider'), art: $('.art img'), words: $('.words'), title: $('.title'), artist: $('.artist'), time: $('.time'), now: $('.now'), total: $('.total'), fill: $('.fill'),
         choice: $('.choice'), hint: $('.hint'), deck: $('.deck'), seek: $('.seek'), quick: $('.quick'), play: $('.play'), vol: $('.vol'), volKey: $('.vol-key'), level: $('.level'), volFill: $('.vol .fill'), volText: $('.vol output'),
         stations: $('.stations'), listKey: $('.list-key'), list: $('.list'), rows: $('.list ul'), note: $('.list p'),
@@ -1451,6 +1454,13 @@
     }, true);
 
     el.close.addEventListener('click', close);
+
+    // The site's own white logo, from the page it is already on: the view is as dark in both themes.
+    const logo = document.querySelector('img[src*="radiotedu-logo-white"]');
+    if (logo) {
+        el.logo.addEventListener('load', () => { el.logo.hidden = false; }); // no broken picture if the theme drops the file
+        el.logo.src = logo.src;
+    }
 
     // Dragging the line. Near an edge the larger side takes the whole screen; the grip stays there to pull it back.
     const EDGE = 22;
