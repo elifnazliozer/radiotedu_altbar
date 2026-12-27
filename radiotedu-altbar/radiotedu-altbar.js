@@ -408,7 +408,8 @@
     const audio = el.audio;
     const own = (key) => Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, key);
     const real = { paused: own('paused'), muted: own('muted'), play: audio.play, pause: audio.pause };
-    if (real.paused?.get && real.muted?.set) {
+    // The new site design hands over a stand-in that is no media element; there its own player does the pausing.
+    if (audio instanceof HTMLMediaElement && real.paused?.get && real.muted?.set) {
         let hold = null;  // the timer while it plays on unheard
         let off = '';     // the address of the stream let go
         let muted = false; // what the listener has chosen, while it is held
