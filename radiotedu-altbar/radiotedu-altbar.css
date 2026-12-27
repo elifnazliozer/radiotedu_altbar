@@ -60,14 +60,17 @@
 /* ---- Left: cover, song, like, shop ---- */
 .rt-ab-left { display: flex; align-items: center; gap: 2px; min-width: 0; height: 100%; }
 .rt-ab .rt-player__art { flex: none; width: auto; height: 100%; aspect-ratio: 1; margin: 0; border-radius: 0; background: #0b0b0c; }
+.rt-ab .rt-player__art { position: relative; overflow: hidden; }
+.rt-ab .rt-player__art .rt-ab-art-last { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
 .rt-ab .rt-player__art img { width: 100%; height: 100%; object-fit: cover; transition: transform .35s cubic-bezier(.2, .75, .25, 1); }
 .rt-ab .rt-player__identity { flex: 0 1 auto; min-width: 0; max-width: 340px; display: grid; justify-content: stretch; gap: 2px; margin: 0 6px 0 14px; text-align: left; }
 .rt-ab-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .rt-ab .rt-player__eyebrow { flex: none; margin: 0; color: #ff4d54; font-size: .62rem; line-height: 1.3; font-weight: 900; letter-spacing: .1em; }
 .rt-ab-chip { padding: 2px 7px; background: rgba(255, 255, 255, .14); color: #fff; font-size: .62rem; line-height: 1.4; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rt-ab-chip:empty { display: none; }
+.rt-ab .rt-player__identity > [hidden] { display: none !important; }
 .rt-ab .rt-player__identity strong { font-size: 1rem; line-height: 1.25; font-weight: 800; letter-spacing: -.01em; color: #fff; }
-.rt-ab .rt-player__identity > span:last-child { font-size: .8rem; line-height: 1.3; color: var(--ab-muted); }
+.rt-ab .rt-player__identity > :is(span:last-child, span.rt-ab-short) { font-size: .8rem; line-height: 1.3; color: var(--ab-muted); }
 
 /* ---- Buttons ---- */
 .rt-player.rt-ab .rt-ab-left .rt-icon-button, .rt-ab .rt-icon-button {
@@ -159,6 +162,20 @@
 .rt-ab .rt-player__store-menu a[hidden] { display: none; }
 .rt-ab .rt-player__store-menu a:is(:hover, :focus-visible) { background: var(--ab-soft); color: #fff; }
 
+/* They rise out of the bar and sink back into it. A closed panel therefore stays laid out, unseen and out of reach, whatever
+   `hidden` or the theme's own display:none says; pressed again halfway, it turns round from where it is. */
+.rt-ab .rt-ab-list, .rt-ab .rt-ab-menu, .rt-ab .rt-player__quality .rt-player__quality-menu, .rt-ab .rt-player__store .rt-player__store-menu {
+    visibility: visible; opacity: 1; transform: none; transform-origin: 100% 100%; animation: none !important;
+    transition: opacity .2s ease-out, transform .34s cubic-bezier(.16, 1, .3, 1), visibility 0s !important;
+}
+.rt-ab .rt-player__store .rt-player__store-menu { transform-origin: 0 100%; }
+.rt-ab .rt-ab-list[hidden], .rt-ab .rt-ab-menu[hidden], .rt-ab .rt-player__quality .rt-player__quality-menu[hidden], .rt-ab .rt-player__store .rt-player__store-menu[hidden] {
+    visibility: hidden !important; opacity: 0; transform: translateY(16px) scale(.97); pointer-events: none;
+    transition: opacity .18s ease-in, transform .22s cubic-bezier(.4, 0, .8, .4), visibility 0s .22s !important;
+}
+.rt-ab .rt-ab-list[hidden], .rt-ab .rt-ab-menu[hidden], .rt-ab .rt-player__store .rt-player__store-menu[hidden] { display: block !important; }
+.rt-ab .rt-player__quality .rt-player__quality-menu, .rt-ab .rt-player__quality .rt-player__quality-menu[hidden] { display: flex !important; }
+
 /* Volume: the padding below the panel bridges the way up, so the mouse never leaves on its way to the slider. */
 .rt-ab-vol, .rt-ab-stations { position: relative; }
 .rt-ab-vol-pop {
@@ -198,7 +215,7 @@
 /* The three dots */
 .rt-ab-more { position: relative; }
 .rt-ab-menu { position: absolute; right: 0; bottom: calc(100% + var(--ab-rise)); width: 264px; padding: 14px 16px 10px; }
-.rt-ab-menu[hidden], .rt-ab-menu [hidden] { display: none !important; }
+.rt-ab-menu [hidden] { display: none !important; }
 .rt-player.rt-ab .rt-ab-menu h2 { margin: 0 0 8px; color: #fff; font-size: .72rem; line-height: 1.3; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; }
 .rt-ab-tiers { display: flex; margin-bottom: 14px; border: 1px solid var(--ab-line); }
 .rt-ab-menu button { border: 0; border-radius: 0; background: none; color: #fff; font: inherit; font-size: .84rem; font-weight: 800; cursor: pointer; }
@@ -210,7 +227,6 @@
 
 /* Stations */
 .rt-ab-list { position: absolute; right: 0; bottom: calc(100% + var(--ab-rise)); width: 336px; max-width: calc(100vw - 32px); }
-.rt-ab-list[hidden] { display: none; }
 .rt-player.rt-ab .rt-ab-list h2 { margin: 0; padding: 14px 16px 10px; color: #fff; font-size: .72rem; line-height: 1.3; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; }
 .rt-ab-list ul { list-style: none; margin: 0 0 6px; padding: 0 0 0 4px; max-height: min(168px, 100vh - 180px); overflow-y: auto; overscroll-behavior: contain; scroll-snap-type: y proximity; }
 /* The volume slider standing up: a thin line with a white, square handle and no arrows. */
@@ -279,7 +295,7 @@
     .rt-ab-left { flex: 1 1 0; gap: 0; }
     .rt-ab .rt-player__identity { flex: 1 1 0; max-width: none; margin: 0 2px 0 10px; gap: 0; }
     .rt-ab .rt-player__identity strong { font-size: .9rem; }
-    .rt-ab .rt-player__identity > span:last-child { font-size: .74rem; }
+    .rt-ab .rt-player__identity > :is(span:last-child, span.rt-ab-short) { font-size: .74rem; }
     .rt-ab-chip { padding: 1px 5px; }
     .rt-ab .rt-player__controls { gap: 0; }
     .rt-ab .rt-player__main, .rt-ab .rt-player__main:hover, .rt-ab[data-kind="podcast"] :is(.rt-player__main, .rt-player__main:hover) { --ab-drop: 3px; width: 38px; height: 38px; margin: 0 7px 0 4px; }
@@ -297,7 +313,7 @@
 @media (max-width: 350px) { .rt-ab .rt-player__art { display: none; } }
 
 @media (prefers-reduced-motion: reduce) {
-    .rt-ab *, .rt-ab *::after { transition: none !important; }
+    .rt-ab *, .rt-ab *::after, .rt-ab :is(.rt-ab-list, .rt-ab-menu), .rt-ab .rt-ab-list[hidden], .rt-ab .rt-ab-menu[hidden], .rt-ab .rt-player__quality .rt-player__quality-menu, .rt-ab .rt-player__quality .rt-player__quality-menu[hidden], .rt-ab .rt-player__store .rt-player__store-menu, .rt-ab .rt-player__store .rt-player__store-menu[hidden] { transition: none !important; }
     .rt-ab.is-buffering .rt-player__main svg { animation: none; opacity: .5; }
     .rt-ab .rt-ab-eq i { animation: none !important; transform: scaleY(.6); }
 }

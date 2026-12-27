@@ -203,5 +203,17 @@
         return { now: sound ? (song.length ? Math.min(now, song.length) : now) : null, total: song.length, live: true };
     };
 
-    Object.defineProperty(window, 'RadioTEDUSong', { value: Object.freeze({ coverColors, getTime, isSameSong }) });
+    // ---- Short names ----
+    // On screen "RadioTEDU Rock" is just "Rock", and the main station "Select". Only what is shown: favourites and the watch for the next song keep the full names.
+    const MAIN = 'radiotedu-main';
+    const shortName = (title, id) => {
+        const full = String(title || '').trim();
+        return full === 'RadioTEDU' ? (id === MAIN ? 'Select' : full) : full.replace(/^RadioTEDU\s+(?=\S)/, '');
+    };
+    // For a line that may also be a song: shortened only if it is a station's name. Before anything is chosen (no id) the bar
+    // says "RadioTEDU", and its play button starts the main station. Not for podcasts.
+    const STATIONS = ['RadioTEDU Classic', 'RadioTEDU Jazz', 'RadioTEDU Lo-Fi', 'RadioTEDU Rock', 'RadioTEDU Energize', 'RadioTEDU AI English', 'RadioTEDU AI Français'];
+    const shortLine = (line, id) => (line === 'RadioTEDU' && (!id || id === MAIN) ? 'Select' : STATIONS.includes(line) ? shortName(line, id) : line);
+
+    Object.defineProperty(window, 'RadioTEDUSong', { value: Object.freeze({ coverColors, getTime, isSameSong, shortName, shortLine }) });
 })();

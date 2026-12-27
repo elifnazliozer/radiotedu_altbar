@@ -11,6 +11,7 @@
 
     if (window.__radioteduNowPlaying === true) return; // an element with this id in a post is not us
     window.__radioteduNowPlaying = true;
+    const SCRIPT = document.currentScript?.src || ''; // the station logos are beside this file
 
     // Posts and comments can carry data-rt-* attributes too, but WordPress strips form fields from them, and they come before the bar.
     // So the real bar is the last one with a working volume slider and a play button that is a button, not a link.
@@ -263,6 +264,9 @@
     };
 
     const OPEN_MS = 560, CLOSE_MS = 440;
+    // The altbar, coming and going, and all that makes room for it. The curve sets off at once, runs evenly and does not linger at the end:
+    // the last few pixels of a long, slow stop are taken one by one, and the thin edge of the card shows that as a stutter.
+    const BAR_MS = 480, BAR_EASE = 'cubic-bezier(.33, .2, .5, .92)', BAR_WAY = 64;
     const SPLIT_MS = 700, FADE_MS = 280; // the lyrics side closing or opening by itself; one song's text giving way to the next's
     const IDLE_MS = 2000; // the bar, where it is in use, slides away after the mouse has been still for this long
     const CSS = `
@@ -305,6 +309,7 @@
 
         .top { position: relative; z-index: 2; display: flex; align-items: center; padding: 14px 24px; }
         .logo { flex: none; height: 24px; width: auto; pointer-events: none; user-select: none; -webkit-user-select: none; }
+        .logo.is-own { position: relative; top: 9px; height: 62px; margin-block: -10px; } /* a station's: the same name with the station's own below it */
         .tools { display: flex; gap: 4px; margin-left: auto; }
         .tool { width: 44px; height: 44px; display: grid; place-items: center; color: rgba(255, 255, 255, .85); transition: background-color .2s, color .2s; }
         .tool:hover { background: rgba(255, 255, 255, .14); color: #fff; }
@@ -316,12 +321,16 @@
         .hint.is-on { visibility: visible; opacity: 1; transform: none; transition-delay: 0s; }
 
         /* --np-split is the cover's share of the space, 0 to 100. It is registered in the page style so it can animate. */
+        /* --np-bar is the room the altbar takes at the bottom. When the bar slides away, the view grows into it at the same pace:
+           the lyrics by their fading edge, the cover side by glide(). */
+        .is-bar-away .views { --np-bar: 20px; } /* a little air below the time line */
+        .np:not(.is-bar-away) .views { --np-bar: var(--bar, 92px); }
         .views { --at: calc(var(--np-split) * 1%); position: relative; z-index: 1; flex: 1; min-height: 0; overflow: hidden; transition: --np-split .45s cubic-bezier(.22, 1, .36, 1); }
         .is-shifting .views { transition: --np-split ${SPLIT_MS}ms cubic-bezier(.45, 0, .15, 1); }
         .is-dragging .views, .np:not(.is-settled) .views { transition: none; }
         .is-dragging { cursor: col-resize; user-select: none; -webkit-user-select: none; }
         .view { position: absolute; inset: 0; overflow: hidden; container-type: size; transition: visibility 0s; }
-        .cover { right: auto; bottom: var(--bar, 92px); overflow: visible; overflow-x: clip; width: var(--at); display: grid; place-items: center; opacity: calc((var(--np-split) - 8) / 14); }
+        .cover { right: auto; bottom: var(--np-bar); overflow: visible; overflow-x: clip; width: var(--at); display: grid; place-items: center; opacity: calc((var(--np-split) - 8) / 14); }
         .lyrics { left: var(--at); opacity: calc((92 - var(--np-split)) / 14); }
         [data-view="lyrics"] .cover, [data-view="cover"] .lyrics { visibility: hidden; transition-delay: .45s; }
         .is-shifting[data-view="cover"] .lyrics { transition-delay: ${SPLIT_MS}ms; }
@@ -335,7 +344,7 @@
         .is-cover-only .divider { opacity: 0; visibility: hidden; transition-delay: 0s, .3s; }
         .grip { position: relative; display: grid; place-items: center; width: 24px; height: 56px; background: var(--accent); color: var(--on-accent); }
 
-        .sheet { --art: min(100cqw - 80px, 100cqh - 164px - 84px * var(--deck, 1), 640px); width: max(var(--art), min(264px, 100cqw - 16px)); padding-bottom: 12px; }
+        .sheet { position: relative; --art: min(100cqw - 80px, 100cqh - 164px - 84px * var(--deck, 1), 640px); width: max(var(--art), min(264px, 100cqw - 16px)); padding-bottom: 12px; }
         .art { position: relative; width: var(--art); aspect-ratio: 1; background: var(--ink); box-shadow: 12px 12px 0 var(--accent); }
         .art img { width: 100%; height: 100%; display: block; object-fit: cover; }
         /* The last song's cover, on top of the new one until it has faded. */
@@ -348,6 +357,7 @@
         .time { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; margin-top: 14px; font-size: 12px; font-weight: 600;
                 font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, .82); transition: opacity .4s ease; }
         .time.is-off { opacity: 0; } /* keeps its place, or the cover would jump each time it comes and goes */
+        .now { min-width: 2.4em; } /* a 1 is narrower than a 2: the line would twitch with every second */
         .total:empty { display: none; }
         .rail { position: relative; min-width: 0; }
         .track { height: 4px; background: rgba(255, 255, 255, .28); overflow: hidden; }
@@ -393,7 +403,10 @@
         [data-level="low"] .wave1, [data-level="high"] .wave, [data-level="off"] .cross { display: inline; }
         [data-level="off"] > .key { color: #ff4d54; }
 
-        .list { position: absolute; right: 0; bottom: calc(100% + 8px); text-align: left; width: min(300px, 100cqw - 16px); }
+        .list { position: absolute; right: 0; bottom: calc(100% + 8px); text-align: left; width: min(300px, 100cqw - 16px); transform-origin: 100% 100%;
+                transition: opacity .2s ease-out, transform .34s cubic-bezier(.16, 1, .3, 1), visibility 0s; }
+        .list[hidden] { display: block !important; visibility: hidden; opacity: 0; transform: translateY(16px) scale(.97); pointer-events: none;
+                transition: opacity .18s ease-in, transform .22s cubic-bezier(.4, 0, .8, .4), visibility 0s .22s; } /* laid out, so that it can sink away */
         .list h2 { padding: 14px 16px 10px; font-size: 11.5px; line-height: 1.3; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; }
         .list ul { list-style: none; margin: 0 0 6px; padding: 0 4px; max-height: max(112px, min(280px, 100cqh - 190px)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .6) transparent; }
         .list li button { position: relative; display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 12px; width: 100%; padding: 6px 10px 6px 12px; font-size: 15px; font-weight: 700; text-align: left; outline-offset: -2px; }
@@ -407,12 +420,18 @@
         /* The cover's side pulled very narrow */
         @container (max-width: 290px) { .deck { grid-template-columns: auto; justify-content: center; margin-inline: 0; } .deck > .side { display: none; } }
 
-        .scroller { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6cqh clamp(24px, 20cqw - 80px, 260px) 55cqh; outline-offset: -4px;
+        .scroller { position: absolute; inset: 40px 0 0; overflow-y: auto; overscroll-behavior: contain; padding: 6cqh clamp(24px, 20cqw - 80px, 260px) 55cqh; outline-offset: -4px;
                     scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .35) transparent;
-                    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 56px, #000 calc(100% - 72px - var(--bar, 92px)), transparent calc(100% - var(--bar, 92px)));
-                    mask-image: linear-gradient(to bottom, transparent, #000 56px, #000 calc(100% - 72px - var(--bar, 92px)), transparent calc(100% - var(--bar, 92px))); }
-        :is(.scroller, .empty) { transition: opacity ${FADE_MS + 120}ms ease; }
-        .lyrics.is-out :is(.scroller, .empty, .resync) { opacity: 0; transition-duration: ${FADE_MS}ms; }
+                    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 72px); mask-image: linear-gradient(to bottom, transparent, #000 72px);
+                    transform: translateY(calc(var(--np-bar) - 20px)); }
+        /* The lower edge, where the lines fade out, follows the bar up and down. Drawing the fade anew for every frame stutters, so it is
+           drawn once and moved: this box goes one way and the lines in it the other, which leaves them where they are. */
+        .edge { position: absolute; inset: -40px 0 0; /* reaches past the top, or going down it would cut the lines off there */ transform: translateY(calc(20px - var(--np-bar))); transition: transform ${BAR_MS}ms ${BAR_EASE}; pointer-events: none;
+                -webkit-mask-image: linear-gradient(to top, transparent 20px, #000 92px); mask-image: linear-gradient(to top, transparent 20px, #000 92px); }
+        .edge > * { pointer-events: auto; }
+        :is(.scroller, .empty) { transition: opacity ${FADE_MS + 120}ms ease, transform ${BAR_MS}ms ${BAR_EASE}; }
+        .lyrics.is-out :is(.scroller, .empty, .resync) { opacity: 0; transition-duration: ${FADE_MS}ms, ${BAR_MS}ms; }
+        .np:not(.is-settled) :is(.edge, .scroller, .empty) { transition: none; }
         .line { width: fit-content; max-width: 100%; padding: .26em 0; font-size: clamp(24px, 16px + 2.3cqw, 56px); line-height: 1.2; font-weight: 800; letter-spacing: -.02em;
                 text-wrap: balance; overflow-wrap: anywhere; color: #fff; transition: color .3s ease; }
         .is-synced .line { cursor: pointer; color: rgba(255, 255, 255, .58); }
@@ -420,7 +439,7 @@
         .source { display: inline-block; margin-top: 40px; padding: 8px 0; font-size: 14px; font-weight: 600; color: rgba(255, 255, 255, .82); }
         .source:hover { color: #fff; }
 
-        .empty { position: absolute; inset: 0 0 var(--bar, 92px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; }
+        .empty { position: absolute; inset: 0; transform: translateY(calc(var(--np-bar) / -2)); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; }
         .state svg { width: 96px; height: 96px; stroke-width: 1.25; color: rgba(255, 255, 255, .7); }
         /* Most answers come at once: the sign for searching only shows when it takes longer. */
         .empty[data-status="loading"] .state { animation: appear .5s .8s ease backwards, breathe 1.6s 1.3s ease-in-out infinite; }
@@ -431,15 +450,30 @@
                 transition: transform .15s, opacity ${FADE_MS + 120}ms ease, background-color .2s, color .2s; }
         .pill:hover { transform: scale(1.04); }
         .empty .pill { margin-top: 14px; }
-        .pills { position: absolute; right: 24px; bottom: calc(20px + var(--bar, 92px) + env(safe-area-inset-bottom)); display: flex; gap: 10px; }
+        .pills { position: absolute; right: 24px; bottom: calc(20px + var(--np-bar) + env(safe-area-inset-bottom)); display: flex; gap: 10px; }
         /* With the lyrics alone on the screen there is no cover, so no buttons below it: this one stands in. */
-        .np:not([data-view="lyrics"]) .quick, .with-bar :is(.deck, .quick) { display: none; }
+        .np:not([data-view="lyrics"]) .quick, .with-bar .quick { display: none; }
+        /* The altbar does it all: these take no room, and fade out where they were (see glide). */
+        .with-bar .deck { position: absolute; left: 0; right: 0; top: calc(100% - 12px); opacity: 0; visibility: hidden; pointer-events: none; }
         .with-bar { --deck: 0; }
+        /* Where the listener can switch between the two looks, the cover has one place for both: the buttons sit in the room the
+           altbar would take. So nothing but the bar and the buttons changes. (Upright windows have the lyrics there instead.) */
+        @media not all and (max-width: 820px) and (orientation: portrait) {
+            .has-choice { --deck: 0; }
+            .has-choice:not(.is-bar-away) .cover { bottom: var(--room, 92px); }
+            .has-choice .deck { position: absolute; left: 0; right: 0; top: calc(100% - 12px); }
+        }
+        .has-choice :is(.art, .title, .artist, .now, .time .rail, .total) { will-change: transform; } /* they glide each time the bar comes and goes */
+        .has-choice .deck { will-change: opacity, transform; }
         .quick { width: 48px; }
         /* Quiet while the lyrics follow the song, in the station's accent once the listener has scrolled away. */
         .resync { width: 48px; background: var(--ink); color: #fff; }
         .resync:hover { transform: none; }
         .resync.is-away { background: var(--accent); color: var(--on-accent); }
+        .tools .resync { width: 44px; height: 44px; }
+        .tools .resync:not(.is-away) { background: none; color: rgba(255, 255, 255, .85); }
+        .tools .resync:not(.is-away):hover { background: rgba(255, 255, 255, .14); color: #fff; }
+        [data-view="cover"] .tools .resync { display: none; } /* no lyrics to bring back */
         .resync[aria-busy="true"] svg { animation: turn .8s linear infinite; }
         @keyframes turn { to { rotate: 360deg; } }
 
@@ -447,24 +481,26 @@
             .top { padding: max(10px, env(safe-area-inset-top)) 14px 6px; }
             .full { display: none; }
             .logo { height: 20px; }
+            .logo.is-own { top: 5px; height: 52px; }
         }
-        @media (max-height: 520px) { .top { padding-block: 8px; } }
+        @media (max-height: 520px) { .top { padding-block: 8px; } .logo.is-own { top: 3px; height: 50px; } }
         /* Little height (half a phone screen, a phone on its side): song name beside the cover instead of below it. */
         @container (max-height: 380px) and (min-width: 320px) {
             .sheet { width: min(100cqw - 48px, 460px); max-width: none; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 32px; padding: 0; }
             .art { width: max(48px, min(100cqh - 48px - 64px * var(--deck, 1), 40cqw, 200px)); }
             .deck { grid-column: 1 / -1; margin-top: 24px; }
+            .has-choice .deck { top: 100%; }
             .title { margin-top: 0; }
             .artist { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; } /* a narrow column, but room below */
         }
         /* Upright phones and tablets: cover above, lyrics below, and the line moves up and down. */
         @media (max-width: 820px) and (orientation: portrait) {
-            .views { --at: min(100% * var(--np-split) / 100, 100% - var(--bar, 92px)); }
+            .views { --at: min(100% * var(--np-split) / 100, 100% - var(--np-bar)); }
             .cover { right: 0; bottom: auto; width: auto; height: var(--at); overflow: clip; }
             [data-view="cover"] .cover { overflow: visible; }
             .lyrics { left: 0; top: var(--at); }
             .is-dragging { cursor: row-resize; }
-            .divider { left: 0; right: 0; bottom: auto; top: clamp(16px, var(--at), 100% - var(--bar, 92px) - 16px); width: auto; height: 32px; margin: -16px 0 0; cursor: row-resize; }
+            .divider { left: 0; right: 0; bottom: auto; top: clamp(16px, var(--at), 100% - var(--np-bar) - 16px); width: auto; height: 32px; margin: -16px 0 0; cursor: row-resize; }
             .divider::before { left: 0; right: 0; bottom: auto; top: 15px; width: auto; height: 2px; }
             .grip { width: 56px; height: 24px; }
             .grip svg { rotate: 90deg; }
@@ -484,7 +520,7 @@
             .np, .np.is-open { transform: none; transition: opacity .2s ease, visibility 0s .2s; }
             .np { opacity: 0; }
             .np.is-open { opacity: 1; transition-delay: 0s; }
-            .views, .divider, .words, .time, .scroller, .empty, .resync { transition: none !important; }
+            .list, .list[hidden], .views, .divider, .words, .time, .edge, .scroller, .empty, .resync { transition: none !important; }
             .glow, .state, .resync svg, .play svg { animation: none !important; }
             .is-waiting .play svg { opacity: .5; }
             .g1 { transform: translate(-34vw, -30vh); } .g2 { transform: translate(38vw, 10vh); } .g3 { transform: translate(0, 46vh); } .g4 { transform: translate(-44vw, 44vh); }
@@ -537,7 +573,7 @@
                     </div>
                 </div>
                 <div class="view lyrics">
-                    <div class="scroller" tabindex="0" hidden></div>
+                    <div class="edge"><div class="scroller" tabindex="0" hidden></div></div>
                     <div class="empty"><div class="state"></div><p class="sr" role="status"></p><button type="button" class="pill action" hidden></button></div>
                     <div class="pills"><button type="button" class="pill quick">${ICONS.play}${ICONS.pause}</button><button type="button" class="pill resync" hidden>${ICONS.sync}</button></div>
                     <p class="sr sync-text" role="status"></p>
@@ -552,7 +588,7 @@
         views: $('.views'), divider: $('.divider'), art: $('.art img'), words: $('.words'), title: $('.title'), artist: $('.artist'), time: $('.time'), now: $('.now'), total: $('.total'), fill: $('.fill'),
         choice: $('.choice'), hint: $('.hint'), deck: $('.deck'), seek: $('.seek'), quick: $('.quick'), play: $('.play'), vol: $('.vol'), volKey: $('.vol-key'), level: $('.level'), volFill: $('.vol .fill'), volText: $('.vol output'),
         stations: $('.stations'), listKey: $('.list-key'), list: $('.list'), rows: $('.list ul'), note: $('.list p'),
-        lyricsView: $('.lyrics'), sheet: $('.sheet'), scroller: $('.scroller'), empty: $('.empty'), state: $('.state'), stateText: $('.sr'), action: $('.action'), resync: $('.resync'), syncText: $('.sync-text'),
+        lyricsView: $('.lyrics'), sheet: $('.sheet'), scroller: $('.scroller'), empty: $('.empty'), state: $('.state'), stateText: $('.sr'), action: $('.action'), resync: $('.resync'), tools: $('.tools'), pills: $('.pills'), syncText: $('.sync-text'),
     };
 
     // Page-level rules: only the few things outside the shadow root that must react to the open view.
@@ -563,6 +599,7 @@
         html.rt-np-open { overflow: hidden; }
         .rt-np-open body { padding-right: var(--rt-np-gap, 0px); }
         .rt-np-open .rt-player { border-right: var(--rt-np-gap, 0px) solid transparent; }
+        .rt-np-open .rt-player { will-change: transform, opacity; } /* stays painted while it waits below the screen */
         .rt-np-bar-away .rt-player { transform: translateY(calc(100% + 16px)); }
         @media (prefers-reduced-motion: reduce) { .rt-np-open .rt-player { transition: none; } }
         .rt-np-open .rt-player__lyrics { display: none !important; }
@@ -634,6 +671,36 @@
         // Icons on a bright accent (Energize lime) must be dark to stay visible.
         const [red, green, blue] = [1, 3, 5].map((i) => parseInt(accent.slice(i, i + 2), 16));
         host.style.setProperty('--on-accent', red * 0.299 + green * 0.587 + blue * 0.114 > 170 ? '#111113' : '#fff');
+    };
+
+    // Each station has a logo of its own, made from the station logo set (for dark ground, as the view is dark in both themes).
+    // Podcasts and stations without one get the site's own white logo, from the page it is already on.
+    const LOGOS = {
+        'radiotedu-main': 'RadioTEDU Select', 'radiotedu-classic': 'RadioTEDU Classic', 'radiotedu-jazz': 'RadioTEDU Jazz', 'radiotedu-lofi': 'RadioTEDU Lo-Fi', 'radiotedu-rock': 'RadioTEDU Rock',
+        'radiotedu-spark': 'RadioTEDU Energize', 'radiotedu-ai-en': 'RadioTEDU AI English', 'radiotedu-ai-fr': 'RadioTEDU AI Français', 'radiotedu-maincharacter': 'RadioTEDU Main Character',
+    };
+    let logoWanted = null;
+    const showLogo = () => {
+        const id = bar.kind ? bar.stationId : 'radiotedu-main'; // nothing chosen yet: what the play button starts
+        const name = SCRIPT && bar.kind !== 'podcast' && Object.hasOwn(LOGOS, id) ? LOGOS[id] : '';
+        const plain = document.querySelector('img[src*="radiotedu-logo-white"]')?.src || '';
+        const src = name ? new URL(`logo/${id}.webp${new URL(SCRIPT).search}`, SCRIPT).href : plain;
+        if (src === logoWanted) return;
+        logoWanted = src;
+        const put = (url, isOwn) => {
+            if (!url) { el.logo.hidden = true; return; }
+            const next = new Image();
+            next.onload = () => {
+                if (logoWanted !== src) return; // another station by now
+                el.logo.src = url;
+                el.logo.alt = isOwn ? name : 'RadioTEDU';
+                el.logo.classList.toggle('is-own', isOwn);
+                el.logo.hidden = false;
+            };
+            next.onerror = () => { if (logoWanted === src) put(isOwn ? plain : '', false); }; // no broken picture
+            next.src = url;
+        };
+        put(src, !!name);
     };
 
     // The backdrop takes the colours of the cover. The station's own stand in until there is one to read; from one song to the next the old colours wait for the new.
@@ -719,9 +786,10 @@
         el.seek.hidden = bar.kind !== 'podcast';
         nameButtons();
         markCurrent();
-        setStationColors(bar.stationId);
+        setStationColors(bar.stationId); showLogo();
         paintBackdrop();
-        setWords(bar.title, bar.subtitle);
+        const short = (line) => (bar.kind === 'podcast' ? line : window.RadioTEDUSong?.shortLine?.(line, bar.stationId) ?? line);
+        setWords(short(bar.title), short(bar.subtitle));
         if (el.art.dataset.src !== bar.artwork) swapCover(bar.artwork);
     };
 
@@ -1070,7 +1138,10 @@
     try { likesBar = localStorage.getItem('rt_np_bar') === '1'; } catch { /* storage may be off */ }
     const withBar = () => !deck || (likesBar && hasMouse.matches);
     const barHeight = () => (withBar() ? player.offsetHeight : 0); // what it takes away from the view
-    const measureBar = () => host.style.setProperty('--bar', `${barHeight()}px`);
+    const measureBar = () => {
+        host.style.setProperty('--bar', `${barHeight()}px`);
+        host.style.setProperty('--room', `${player.offsetHeight}px`);
+    };
     const covered = () => document.querySelectorAll('.rt-header, .rt-nav, main, .rt-footer');
 
     const relabel = () => {
@@ -1094,26 +1165,107 @@
         const width = () => page.getBoundingClientRect().width;
         const before = width();
         page.classList.add('rt-np-open');
+        restWinter(true);
         page.style.setProperty('--rt-np-gap', `${Math.max(0, width() - before)}px`); // the scrollbar's exact width: a rounded one moves the bar a hair
         covered().forEach((node) => { node.inert = true; });
     };
     const unlockPage = () => {
         document.documentElement.classList.remove('rt-np-open');
+        restWinter(false);
         document.documentElement.style.removeProperty('--rt-np-gap');
         covered().forEach((node) => { node.inert = false; });
     };
 
+    // The site's snow and fairy lights are out of sight behind this view, yet they are drawn anew for every frame. On a laptop's own
+    // graphics that alone fills the whole frame time, and everything in here stutters. A canvas without a size costs nothing to draw on:
+    // they get theirs back on closing. Nothing else about them is touched, so the snowmen are still there.
+    const winterSizes = new Map();
+    const restWinter = (rest) => {
+        if (rest) {
+            document.querySelectorAll('canvas[class^="rt-winter-"], [class^="rt-winter-"] canvas').forEach((canvas) => {
+                if (!canvas.width || !canvas.height) return;
+                winterSizes.set(canvas, [canvas.width, canvas.height]);
+                canvas.width = 0;
+                canvas.height = 0;
+            });
+            return;
+        }
+        winterSizes.forEach(([width, height], canvas) => {
+            if (!canvas.width) canvas.width = width;
+            if (!canvas.height) canvas.height = height;
+        });
+        winterSizes.clear();
+    };
+    // The snow sizes its canvases anew a moment after the window has changed.
+    let winterTimer = null;
+    window.addEventListener('resize', () => {
+        clearTimeout(winterTimer);
+        if (isOpen) winterTimer = setTimeout(() => { if (document.documentElement.classList.contains('rt-np-open')) restWinter(true); }, 300);
+    });
+
     // Not a CSS transition: the site's theme switch turns those off across the page at times.
     let barSlide = null;
     let barAway = false;
+    // The cover side takes its new shape at once and is moved there from the old one with transforms alone: sizing it anew
+    // for every frame stutters, and the letters tremble.
+    let gliding = false;
+    // The buttons do not travel: they go out where they are, and come on in their new place once the cover has all but arrived.
+    const fadeDeck = (out, was, seen) => {
+        const { deck: node } = el;
+        node.getAnimations().forEach((animation) => animation.cancel());
+        node.style.width = '';
+        if (!out) {
+            node.animate({ opacity: [0, 1] }, { duration: 240, delay: 200, easing: 'ease-out', fill: 'backwards' });
+            return;
+        }
+        node.style.width = `${was.width}px`; // the row keeps its old width too, or the outer buttons would twitch
+        const now = node.getBoundingClientRect();
+        const stay = `translate(${was.left - now.left}px, ${was.top - now.top}px)`;
+        node.animate([{ opacity: seen, transform: stay, visibility: 'visible' }, { opacity: 0, transform: stay, visibility: 'visible' }], { duration: 140, easing: 'ease-out' })
+            .onfinish = () => { node.style.width = ''; };
+    };
+    const glide = (change) => {
+        if (gliding || isStill() || drag || view === 'lyrics') { change(); return; }
+        gliding = true;
+        const parts = [el.art.parentNode, el.title, el.artist, el.now, el.time.querySelector('.rail'), el.total];
+        const boxes = () => parts.map((node) => node.getBoundingClientRect());
+        const before = boxes();
+        const hadDeck = !el.np.classList.contains('with-bar');
+        const deckBox = el.deck?.getBoundingClientRect();
+        const deckSeen = el.deck && getComputedStyle(el.deck).opacity;
+        change();
+        el.sheet.getAnimations().forEach((animation) => animation.cancel());
+        parts.forEach((node) => node.getAnimations().forEach((animation) => { if (animation.id === 'glide') animation.cancel(); }));
+        const after = boxes();
+        parts.forEach((node, i) => {
+            const [a, b] = [before[i], after[i]];
+            if (!a.width || !b.width) return;
+            if (['left', 'top', 'width', 'height'].every((side) => Math.abs(a[side] - b[side]) < 0.5)) return;
+            const sized = node === parts[0] || node === parts[4]; // the others hold letters: moved, never stretched
+            const from = `translate(${a.left - b.left}px, ${a.top - b.top}px)${sized ? ` scale(${a.width / b.width}, ${a.height / b.height})` : ''}`;
+            node.animate([{ transformOrigin: '0 0', transform: from }, { transformOrigin: '0 0', transform: 'none' }], { id: 'glide', duration: BAR_MS, easing: BAR_EASE });
+        });
+        if (el.deck && hadDeck === el.np.classList.contains('with-bar')) fadeDeck(hadDeck, deckBox, deckSeen);
+        gliding = false;
+    };
     const slideBar = (away) => {
         player.inert = away && !withBar(); // a bar that comes back by itself can also be reached with the Tab key
+        // Every move of the mouse comes through here: only a real change may start the glide. Not while closing: nothing else moves then.
+        const wide = away && withBar();
+        if (isOpen && el.np.classList.contains('is-bar-away') !== wide) glide(() => el.np.classList.toggle('is-bar-away', wide));
         if (away === barAway) return;
         barAway = away;
-        const from = getComputedStyle(player).transform;
+        const { transform, opacity } = getComputedStyle(player);
+        const halfway = barSlide?.playState === 'running';
+        const below = { transform: `translateY(${BAR_WAY}px)`, opacity: 0 };
+        const there = { transform: 'translateY(0)', opacity: 1 };
+        const from = halfway ? { transform, opacity } : away ? there : below;
+        // Fully there for the half of the way that is next to its place: a rise that is seen, not a bar that is suddenly there.
+        const between = { offset: 0.5, opacity: away ? from.opacity : 1 };
         barSlide?.cancel();
         document.documentElement.classList.toggle('rt-np-bar-away', away);
-        if (!reducedMotion.matches) barSlide = player.animate([{ transform: from }, { transform: getComputedStyle(player).transform }], { duration: CLOSE_MS, easing: 'cubic-bezier(.32, .72, 0, 1)' });
+        if (reducedMotion.matches) return;
+        barSlide = player.animate([{ ...from, easing: BAR_EASE }, between, away ? below : there], { duration: BAR_MS });
     };
 
     let idleTimer = null;
@@ -1143,14 +1295,20 @@
     ['pointermove', 'pointerdown', 'wheel', 'keydown', 'focusin'].forEach((type) => addEventListener(type, wake, { capture: true, passive: true }));
 
     const applyChoice = () => {
-        el.np.classList.toggle('with-bar', withBar());
+        // Where there are two looks to switch between, the sync button sits at the top: the same place in both. On a phone it stays by the lyrics, near the thumb.
+        const home = hasMouse.matches ? el.tools : el.pills;
+        if (el.resync.parentNode !== home) home[hasMouse.matches ? 'prepend' : 'append'](el.resync);
         el.choice.hidden = !deck || !hasMouse.matches;
+        el.np.classList.toggle('has-choice', !el.choice.hidden);
         if (el.choice.hidden) hideHint();
         el.choice.innerHTML = withBar() ? ICONS.toDeck : ICONS.toBar;
         openList(false);
         showVolume(false);
-        measureBar();
-        if (isOpen) showBar();
+        glide(() => {
+            el.np.classList.toggle('with-bar', withBar());
+            measureBar();
+            if (isOpen) showBar();
+        });
         relabel();
     };
     // The bubble that points the switch out: on the first few openings, and never again once the listener has switched.
@@ -1175,16 +1333,7 @@
         hideHint();
         likesBar = !likesBar;
         try { localStorage.setItem('rt_np_bar', likesBar ? '1' : '0'); } catch { /* storage may be off */ }
-        const parts = [$('.art'), $('.words')];
-        const before = parts.map((node) => node.getBoundingClientRect());
         applyChoice();
-        if (reducedMotion.matches || !before[0].width) return;
-        parts.forEach((node, i) => {
-            const now = node.getBoundingClientRect();
-            const size = i ? '' : ` scale(${before[i].width / now.width})`;
-            node.animate([{ transformOrigin: '0 0', transform: `translate(${before[i].left - now.left}px, ${before[i].top - now.top}px)${size}` }, { transformOrigin: '0 0', transform: 'none' }], { duration: CLOSE_MS, easing: 'cubic-bezier(.32, .72, 0, 1)' });
-        });
-        if (!withBar()) el.deck.animate({ opacity: [0, 1] }, { duration: CLOSE_MS, easing: 'ease' });
     };
     hasMouse.addEventListener('change', applyChoice); // a tablet put on or taken off its keyboard
 
@@ -1378,7 +1527,7 @@
                 const row = entry.firstChild;
                 const own = STATION_COLORS[item.id]?.[4];
                 row.dataset.station = item.id;
-                row.querySelector('span').textContent = item.title;
+                row.querySelector('span').textContent = window.RadioTEDUSong?.shortName?.(item.title, item.id) || item.title;
                 row.querySelector('img').src = item.artwork;
                 if (own) {
                     row.style.setProperty('--stripe', own);
@@ -1407,6 +1556,7 @@
         if (row) el.rows.scrollTop += row.getBoundingClientRect().top - el.rows.getBoundingClientRect().top - row.offsetHeight; // with its neighbours
     }
     el.listKey.addEventListener('click', () => openList(el.list.hidden));
+    el.listKey.addEventListener('pointerenter', () => { if (!el.rows.children.length) deck?.stations().then(drawList); }); // full height from the start
     el.stations.addEventListener('keydown', (event) => {
         const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
         if (!step || el.list.hidden) return;
@@ -1455,12 +1605,6 @@
 
     el.close.addEventListener('click', close);
 
-    // The site's own white logo, from the page it is already on: the view is as dark in both themes.
-    const logo = document.querySelector('img[src*="radiotedu-logo-white"]');
-    if (logo) {
-        el.logo.addEventListener('load', () => { el.logo.hidden = false; }); // no broken picture if the theme drops the file
-        el.logo.src = logo.src;
-    }
 
     // Dragging the line. Near an edge the larger side takes the whole screen; the grip stays there to pull it back.
     const EDGE = 22;
@@ -1585,7 +1729,7 @@
     document.head.append(pageStyle);
     player.before(host);
     pick('.rt-player__actions')?.append(launcher);
-    setStationColors(bar.stationId);
+    setStationColors(bar.stationId); showLogo();
     paintBackdrop();
     setView('split');
     applyChoice();

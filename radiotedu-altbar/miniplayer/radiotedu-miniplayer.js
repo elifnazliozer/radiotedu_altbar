@@ -568,6 +568,7 @@
         const render = (raw) => {
             lastRaw = raw;
             const s = normalize(raw);
+            if (s.kind === 'station') ['title', 'subtitle'].forEach((key) => { s[key] = window.RadioTEDUSong?.shortLine?.(s[key], s.stationId) ?? s[key]; });
             const l = labels();
             doc.documentElement.lang = currentLang();
             const prev = current;
@@ -584,7 +585,17 @@
             if (!prev || prev.artwork !== s.artwork) {
                 el.art.hidden = !s.artwork;
                 el.ph.hidden = Boolean(s.artwork);
-                if (s.artwork) el.art.src = largeArtwork(s.artwork);
+                if (s.artwork) {
+                    // The last cover stays until the next one can be painted: never an empty square in between.
+                    const src = largeArtwork(s.artwork);
+                    const put = () => { if (current?.artwork === s.artwork) el.art.src = src; };
+                    if (prev?.artwork && el.art.getAttribute('src')) {
+                        const next = new Image();
+                        next.referrerPolicy = 'no-referrer';
+                        next.src = src;
+                        next.decode().then(put, put);
+                    } else el.art.src = src;
+                }
                 else el.art.removeAttribute('src');
             }
             if (!prev || prev.stationId !== s.stationId) applyColor(s.stationId);

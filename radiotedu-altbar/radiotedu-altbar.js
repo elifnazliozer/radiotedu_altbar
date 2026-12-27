@@ -8,6 +8,8 @@
 (() => {
     'use strict';
 
+    const SCRIPT = document.currentScript?.src || ''; // the stations' pictures are beside this file
+
     // Posts and comments can carry data-rt-* attributes too, but WordPress strips form fields from them, and they come before the bar.
     // So the real bar is the last one with a working volume slider and a play button that is a button, not a link.
     const findPlayer = () => [...document.querySelectorAll('[data-rt-player]')].filter((node) => node.querySelector('input[data-rt-volume]')
@@ -108,15 +110,78 @@
 
     const config = window.RadioTEDUConfig || {};
     const MAIN = 'radiotedu-main'; // what the play button starts when nothing has been chosen
-    // The API gives every station the same logo; the theme's own station pictures are nicer. Unknown stations keep the API's.
-    const PICTURES = {
-        'radiotedu-main': 'radiotedu-main.jpg', 'radiotedu-classic': 'radiotedu-classic.jpg', 'radiotedu-jazz': 'radiotedu-jazz.jpg',
-        'radiotedu-lofi': 'radiotedu-lofi.jpg', 'radiotedu-rock': 'radiotedu-rock.jpg', 'radiotedu-spark': 'radiotedu-energize.jpg',
-        'radiotedu-ai-en': 'radiotedu-ai-en.jpg', 'radiotedu-ai-fr': 'radiotedu-ai-fr.jpg', 'radiotedu-maincharacter': 'radiotedu-maincharacter.png',
+    // The API gives every station the same picture. Each has its own beside this file: its logo from the station logo set, on a square. Unknown stations keep the API's.
+    const PICTURES = ['main', 'classic', 'jazz', 'lofi', 'rock', 'spark', 'ai-en', 'ai-fr', 'maincharacter'].map((name) => `radiotedu-${name}`);
+    const picture = (item) => (SCRIPT && PICTURES.includes(item.id) ? new URL(`stations/${item.id}.webp${new URL(SCRIPT).search}`, SCRIPT).href : String(item.artwork || ''));
+
+    // Started from a button on the page, or playing a song without a cover, a station shows the theme's picture of it: ours takes its place.
+    // Between two songs the last cover stays until the next one is there. The theme shows the station's picture for the moment in
+    // which it asks for the song, so that one has to wait a little: often the song's cover has arrived by then.
+    const PICTURE_WAIT_MS = 900;
+    const FADE_MS = 350;
+    const ownPictures = new Set(PICTURES.map((id) => picture({ id })));
+    let onScreen = '';
+    let held = '';
+    let holdTimer = null;
+    let turn = 0;
+    // The last picture lies on top until the next one can be painted. It is kept loaded all along: one made at the moment it is
+    // needed comes a frame late. Two of them, since the next change may come while the first is still fading.
+    const spares = [0, 1].map(() => {
+        const node = el.artImg.cloneNode();
+        node.removeAttribute('data-rt-player-art');
+        node.removeAttribute('src');
+        node.className = 'rt-ab-art-last';
+        node.decoding = 'sync';
+        el.art.append(node);
+        return node;
+    });
+    let last = spares[0];
+    let covering = false;
+    const setPicture = (src) => {
+        if (el.artImg.getAttribute('src') !== src) el.artImg.src = src;
+        pictures.takeRecords(); // our own change is no news
     };
-    const spare = config.defaultStation?.artwork;
-    const pictureBase = (typeof spare === 'string' ? spare : '').replace(/[^/]+$/, '');
-    const picture = (item) => (pictureBase && PICTURES[item.id] ? pictureBase + PICTURES[item.id] : String(item.artwork || ''));
+    const showPicture = (src) => {
+        const from = onScreen;
+        const mine = ++turn;
+        onScreen = src;
+        clearTimeout(holdTimer);
+        held = '';
+        if (from && !covering) {
+            last = spares.find((node) => node.getAttribute('src') === from) || spares.find((node) => node !== last);
+            if (last.getAttribute('src') !== from) last.src = from;
+            spares.forEach((node) => node.getAnimations().forEach((animation) => animation.cancel()));
+            last.style.opacity = '1';
+            covering = true;
+        }
+        setPicture(src);
+        const fade = () => {
+            if (mine !== turn) return;
+            const spare = spares.find((node) => node !== last);
+            if (spare.getAttribute('src') !== src) spare.src = src;
+            last.style.opacity = '0';
+            if (covering && !matchMedia('(prefers-reduced-motion: reduce)').matches) last.animate({ opacity: [1, 0] }, { duration: FADE_MS, easing: 'ease' });
+            covering = false;
+        };
+        el.artImg.decode().then(fade, fade);
+    };
+    const samePicture = () => {
+        const src = el.artImg.getAttribute('src') || '';
+        const name = !player.dataset.kind && /\/radiotedu-player-logo\.\w+$/.test(src) ? MAIN // nothing chosen yet: what the play button starts
+            : /\/images\/stations\/(?:[\w-]+\/)*(radiotedu-[\w-]+)\.\w+(?:\?.*)?$/.exec(src)?.[1].replace('energize', 'spark');
+        const own = ownPictures.has(src) ? src : name && picture({ id: name });
+        const next = own || src;
+        if (next === onScreen) { clearTimeout(holdTimer); held = ''; setPicture(next); return; }
+        if (!own || !onScreen || player.dataset.kind !== 'station') { showPicture(next); return; }
+        setPicture(onScreen);
+        if (held === own) return;
+        clearTimeout(holdTimer);
+        held = own;
+        holdTimer = setTimeout(() => showPicture(own), PICTURE_WAIT_MS);
+    };
+    const pictures = new MutationObserver(samePicture);
+    pictures.observe(el.artImg, { attributes: true, attributeFilter: ['src'] });
+    samePicture();
 
     let all = [];
     let request = null;
@@ -139,6 +204,7 @@
         return request;
     };
 
+    const short = (item) => window.RadioTEDUSong?.shortName?.(item.title, item.id) || item.title;
     const currentId = () => (player.dataset.kind === 'station' ? el.favorite.dataset.id || '' : '');
     // Same data attributes as the theme's own station buttons: its click handler starts the station.
     const play = (item) => {
@@ -180,7 +246,7 @@
         rows.replaceChildren(...all.map((item) => {
             const row = make('button', '', '<img alt="" width="44" height="44" loading="lazy" referrerpolicy="no-referrer"><span></span><b class="rt-ab-eq" aria-hidden="true"><i></i><i></i><i></i></b>');
             row.dataset.station = item.id;
-            row.querySelector('span').textContent = item.title;
+            row.querySelector('span').textContent = short(item);
             row.querySelector('img').src = item.artwork;
             row.addEventListener('click', () => { openList(false, true); if (item.id !== currentId() || el.audio.paused) play(item); });
             const entry = document.createElement('li');
@@ -203,6 +269,8 @@
         if (row) rows.scrollTop += row.getBoundingClientRect().top - rows.getBoundingClientRect().top - row.offsetHeight; // in the middle, with its neighbours
     };
     listButton.addEventListener('click', () => openList(list.hidden));
+    // Filled as soon as the mouse is on the button, so that it rises at its full height.
+    listButton.addEventListener('pointerenter', () => { if (!all.length) load().then(renderList); });
     stations.addEventListener('keydown', (event) => {
         const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
         if (!step || list.hidden) return;
@@ -487,10 +555,27 @@
     // ---- Following the theme ----
 
     const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+    // The theme's title and artist stay as they are, for whoever reads them; where one is a station's name, a short copy stands in its place.
+    const lines = [el.title, pick('[data-rt-player-subtitle]')].filter(Boolean).map((node) => {
+        const copy = document.createElement(node.tagName);
+        copy.className = `${node.className} rt-ab-short`.trim();
+        copy.hidden = true;
+        node.before(copy);
+        return { node, copy };
+    });
+    const showShort = ({ node, copy }) => {
+        const full = node.textContent.trim();
+        const text = player.dataset.kind === 'podcast' ? full : window.RadioTEDUSong?.shortLine?.(full, currentId()) ?? full;
+        const differs = text !== full;
+        if (differs) setText(copy, text);
+        if (copy.hidden === differs) copy.hidden = !differs;
+        if (node.hidden !== differs) node.hidden = differs;
+    };
     let tinted = '';
     const sync = () => {
         const station = all.find((item) => item.id === currentId());
-        setText(chip, station && station.title !== el.title.textContent.trim() ? station.title : '');
+        setText(chip, station && station.title !== el.title.textContent.trim() ? short(station) : '');
+        lines.forEach(showShort);
         el.storeToggle.disabled = el.store.hidden;
         el.qualityToggle.disabled = el.quality.hidden;
         renderMenu();
@@ -501,7 +586,7 @@
         }
         const l = L();
         [[prev, l.prev, -1], [next, l.next, 1]].forEach(([button, text, step]) => {
-            const full = all.length ? `${text}: ${neighbour(step).title}` : text;
+            const full = all.length ? `${text}: ${short(neighbour(step))}` : text;
             if (button.title !== full) name(button, full);
         });
         markCurrent();
@@ -509,8 +594,15 @@
         const song = `${player.dataset.kind}\n${currentId()}\n${el.title.textContent}`;
         if (shown.song && shown.song !== song) { progress.hidden = true; shown = { song: '', at: 0 }; } // never the last song's line under a new name
     };
+    // Texts the theme writes in Turkish on the English pages too. Anything it words differently one day is left alone.
+    const TURKISH_ONLY = { 'Kayıpsız / Lossless': 'Lossless', 'Yüksek Kalite (320k)': 'High quality (320k)', 'Veri Tasarrufu': 'Data saver', 'Yayın kalitesi': 'Stream quality', 'Şarkı sözleri': 'Lyrics', 'Şarkı sözleri (Canlı)': 'Lyrics (live)' };
+    const leftovers = [
+        ...[...player.querySelectorAll('.rt-quality-desc')].map((node) => [node.textContent.trim(), (text) => setText(node, text)]),
+        ...[el.qualityToggle, pick('[data-rt-player-lyrics-toggle]')].filter(Boolean).flatMap((node) => ['aria-label', 'title'].map((key) => [node.getAttribute(key), (text) => node.setAttribute(key, text)])),
+    ].filter(([text]) => Object.hasOwn(TURKISH_ONLY, text || ''));
     const relabel = () => {
         const l = L();
+        leftovers.forEach(([text, write]) => write(l === LABELS.tr ? text : TURKISH_ONLY[text]));
         name(listButton, l.stations);
         name(moreButton, l.more);
         [l.quality, l.buy].forEach((text, i) => setText(menu.querySelectorAll('h2')[i], text));

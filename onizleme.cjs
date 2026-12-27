@@ -27,6 +27,8 @@ http.createServer(async (req, res) => {
     // Altbar artık sitede de kurulu: sayfadaki dosyaları yerine bu bilgisayardakiler verilir.
     const live = pathname.startsWith(ON_SITE) && FILES[pathname.replace(ON_SITE, '/__altbar/')] ? pathname.slice(ON_SITE.length) : '';
     if (live) return send(200, `${FILES[`/__altbar/${live}`]}; charset=utf-8`, fs.readFileSync(path.join(PLUGIN, live)));
+    const logo = /\/((?:nowplaying\/logo|stations)\/[\w-]+\.webp)$/.exec(pathname);
+    if (logo && fs.existsSync(path.join(PLUGIN, logo[1]))) return send(200, 'image/webp', fs.readFileSync(path.join(PLUGIN, logo[1])));
     if (FILES[pathname]) return send(200, `${FILES[pathname]}; charset=utf-8`, fs.readFileSync(path.join(PLUGIN, pathname.slice('/__altbar/'.length))));
     if (!/^(GET|HEAD)$/.test(req.method)) return send(405, 'application/json', '{"success":false,"error":"Önizlemede kapalı"}');
     if (pathname === '/sw.js') return send(404, 'text/plain', ''); // önizleme önbelleğe takılmasın
