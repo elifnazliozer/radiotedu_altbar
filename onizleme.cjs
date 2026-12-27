@@ -10,6 +10,7 @@ const FILES = {
   '/__altbar/radiotedu-altbar.css': 'text/css', '/__altbar/radiotedu-altbar.js': 'text/javascript', '/__altbar/radiotedu-altbar-song.js': 'text/javascript',
   '/__altbar/nowplaying/radiotedu-nowplaying.js': 'text/javascript', '/__altbar/miniplayer/radiotedu-miniplayer.js': 'text/javascript',
 };
+const ON_SITE = '/wp-content/plugins/radiotedu-altbar/';
 const HEAD = '<link rel="stylesheet" href="/__altbar/radiotedu-altbar.css">';
 const SCRIPTS = '<script src="/__altbar/radiotedu-altbar-song.js"></script><script src="/__altbar/radiotedu-altbar.js"></script><script src="/__altbar/nowplaying/radiotedu-nowplaying.js"></script><script src="/__altbar/miniplayer/radiotedu-miniplayer.js"></script>';
 // Mini pencereyi desteklemeyen tarayıcılarda (Claude'un içindeki gibi) yerine sayfada, köşesinden çekilip boyutlanan bir kutu açılır. Sınırlar Chrome'un gerçek penceresinde ölçülenler.
@@ -23,6 +24,9 @@ http.createServer(async (req, res) => {
   const send = (status, type, body) => { res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' }); res.end(body); };
   try {
     const { pathname } = new URL(req.url, self);
+    // Altbar artık sitede de kurulu: sayfadaki dosyaları yerine bu bilgisayardakiler verilir.
+    const live = pathname.startsWith(ON_SITE) && FILES[pathname.replace(ON_SITE, '/__altbar/')] ? pathname.slice(ON_SITE.length) : '';
+    if (live) return send(200, `${FILES[`/__altbar/${live}`]}; charset=utf-8`, fs.readFileSync(path.join(PLUGIN, live)));
     if (FILES[pathname]) return send(200, `${FILES[pathname]}; charset=utf-8`, fs.readFileSync(path.join(PLUGIN, pathname.slice('/__altbar/'.length))));
     if (!/^(GET|HEAD)$/.test(req.method)) return send(405, 'application/json', '{"success":false,"error":"Önizlemede kapalı"}');
     if (pathname === '/sw.js') return send(404, 'text/plain', ''); // önizleme önbelleğe takılmasın
@@ -35,10 +39,13 @@ http.createServer(async (req, res) => {
     let body = Buffer.from(await up.arrayBuffer());
     if (/html|css|javascript|json/.test(type)) {
       let text = body.toString('utf8').replaceAll(SITE, self).replaceAll(SITE.replaceAll('/', '\\/'), self.replaceAll('/', '\\/')).replaceAll('"//radiotedu.com', `"${self}`).replace(/url\((['"]?)\/\/radiotedu\.com/g, `url($1${self}`);
-      if (/html/.test(type) && /data-rt-player\b/.test(text)) {
+      if (/html/.test(type) && text.includes(ON_SITE)) text = text.replace(/<\/head>/i, (m) => PIP + m);
+      else if (/html/.test(type) && /data-rt-player\b/.test(text)) {
         text = text.replace(/<\/head>/i, (m) => PIP + HEAD + m).replace(LIVE_MINI, '');
         text = LIVE_NP.test(text) ? text.replace(LIVE_NP, () => SCRIPTS) : text.replace(/<\/body>/i, (m) => SCRIPTS + m);
       }
+      // Site CSS'leri tek dosyada birleştiriyor; içindeki altbar bölümünün yerine de bu bilgisayardaki konur.
+      if (/css/.test(type)) text = text.replace(/\.rt-player\.rt-ab\s*\{\s*--ab-red[\s\S]*(?=\.rt-weekly\s*\{)/, () => fs.readFileSync(path.join(PLUGIN, 'radiotedu-altbar.css'), 'utf8'));
       body = Buffer.from(text);
     }
     res.writeHead(up.status, headers);

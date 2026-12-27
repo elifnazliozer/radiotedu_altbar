@@ -49,6 +49,8 @@
 
 /* ---- How far the song is ---- */
 .rt-ab-progress { position: absolute; z-index: 2; top: 0; left: 0; right: 0; height: 2px; background: rgba(255, 255, 255, .16); pointer-events: none; }
+/* The now playing view has a line of its own: this one fades out while the view rises and comes back as it leaves. */
+.rt-np-on .rt-ab-progress { opacity: 0; }
 .rt-ab-progress[hidden] { display: none; }
 .rt-ab-progress i { display: block; height: 100%; background: var(--ab-red); transform: scaleX(0); transform-origin: left; }
 .rt-ab-progress.is-gliding i { transition: transform 1s linear; }
@@ -108,7 +110,9 @@
 .rt-ab[data-kind="podcast"] :is(.rt-player__main, .rt-player__main:hover) { --ab-drop: 3px; width: 34px; height: 34px; }
 .rt-ab[data-kind="podcast"] .rt-player__main svg { width: 20px; height: 20px; }
 .rt-ab[data-kind="podcast"] .rt-player__skip { height: 40px; }
-.rt-ab[data-kind="podcast"] .rt-player__timeline { display: grid; grid-template-columns: 44px 1fr 44px; width: min(30vw, 300px); font-size: .72rem; text-align: center; }
+.rt-ab[data-kind="podcast"] .rt-player__timeline { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 10px; width: min(30vw, 340px); font-size: .72rem; font-variant-numeric: tabular-nums; text-align: center; }
+.rt-ab .rt-player__timeline > :first-child { text-align: right; }
+.rt-ab .rt-player__timeline > :last-child { text-align: left; }
 
 /* ---- Right: volume, quality, stations, now playing ---- */
 .rt-ab .rt-player__actions { display: flex; justify-content: flex-end; align-items: center; gap: 2px; padding-right: 12px; }
@@ -145,7 +149,7 @@
 /* ---- Panels ---- */
 .rt-ab-panel, .rt-ab .rt-player__quality .rt-player__quality-menu, .rt-ab .rt-player__store .rt-player__store-menu {
     border: 1px solid var(--ab-line) !important; border-radius: 0 !important; background: var(--ab-ink) !important; color: #fff !important;
-    box-shadow: 6px 6px 0 var(--ab-red) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+    box-shadow: 0 10px 32px rgba(0, 0, 0, .45) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
 }
 .rt-ab .rt-player__quality .rt-player__quality-menu { bottom: calc(100% + var(--ab-rise) + 4px) !important; right: 0 !important; min-width: 240px !important; }
 .rt-ab .rt-player__quality-opt { min-height: 44px !important; border-radius: 0 !important; font-size: .82rem !important; }
@@ -162,23 +166,31 @@
     transform: translate(-50%, 8px); transition: opacity .16s, transform .2s cubic-bezier(.2, .75, .25, 1), visibility 0s .2s;
 }
 .rt-ab-vol.is-open .rt-ab-vol-pop { visibility: visible; opacity: 1; transform: translate(-50%, 0); transition-delay: 0s; }
-.rt-ab-vol .rt-ab-panel { display: flex; align-items: center; gap: 14px; width: 204px; height: 40px; padding: 0 14px 0 16px; box-shadow: 3px 3px 0 var(--ab-red) !important; }
+.rt-ab-vol .rt-ab-panel { display: flex; align-items: center; gap: 14px; width: 204px; height: 40px; padding: 0 14px 0 16px; }
 .rt-ab-vol output { width: 34px; flex: none; text-align: right; font-size: .74rem; font-weight: 600; color: var(--ab-muted); font-variant-numeric: tabular-nums; }
 /* The line is drawn by elements of its own: the dark mode plugin copies every colour rule once, and would freeze a gradient that follows the volume. */
 .rt-ab-track { position: relative; flex: 1; min-width: 0; }
 .rt-ab-track::before, .rt-ab-track i { content: ""; position: absolute; left: 0; top: calc(50% - 1px); height: 2px; }
 .rt-ab-track::before { right: 0; background: #6d6d70; }
 .rt-ab-track i { background: var(--ab-red); }
-.rt-player.rt-ab .rt-ab-vol input[type="range"] {
-    position: relative; display: block; width: 100%; height: 38px; margin: 0; padding: 0; border: 0; background: none; cursor: pointer; touch-action: none;
+.rt-player.rt-ab .rt-ab-track input[type="range"] {
+    position: relative; display: block; width: 100%; height: 38px; margin: 0; padding: 0; border: 0; background: none; color: #fff; cursor: pointer; touch-action: none;
     -webkit-appearance: none; appearance: none;
 }
-.rt-ab-vol input::-webkit-slider-runnable-track { height: 16px; background: none; }
-.rt-ab-vol input::-moz-range-track { height: 16px; background: none; }
-.rt-ab-vol input::-webkit-slider-thumb { -webkit-appearance: none; box-sizing: border-box; width: 7px; height: 16px; border: 0; border-radius: 0; background: #fff !important; box-shadow: none; transition: transform .15s; }
-.rt-ab-vol input::-moz-range-thumb { box-sizing: border-box; width: 7px; height: 16px; border: 0; border-radius: 0; background: #fff !important; box-shadow: none; transition: transform .15s; }
-.rt-ab-vol input:is(:hover, :active)::-webkit-slider-thumb { transform: scaleY(1.3); }
-.rt-ab-vol input:is(:hover, :active)::-moz-range-thumb { transform: scaleY(1.3); }
+.rt-ab-track input::-webkit-slider-runnable-track { height: 16px; background: none; }
+.rt-ab-track input::-moz-range-track { height: 16px; background: none; }
+.rt-ab-track input::-webkit-slider-thumb { -webkit-appearance: none; box-sizing: border-box; width: 7px; height: 16px; border: 0; border-radius: 0; background: currentColor !important; box-shadow: none; transition: transform .15s; }
+.rt-ab-track input::-moz-range-thumb { box-sizing: border-box; width: 7px; height: 16px; border: 0; border-radius: 0; background: currentColor !important; box-shadow: none; transition: transform .15s; }
+.rt-ab-track input:is(:hover, :active)::-webkit-slider-thumb { transform: scaleY(1.3); }
+.rt-ab-track input:is(:hover, :active)::-moz-range-thumb { transform: scaleY(1.3); }
+/* A podcast's timeline is the same line, a little stronger, and while the mouse is on it the elapsed time shows the minute under the mouse instead. */
+.rt-ab-seek::before, .rt-ab-seek i { top: calc(50% - 2px); height: 4px; }
+.rt-player.rt-ab .rt-ab-seek input[type="range"] { height: 24px; }
+.rt-ab-seek output { position: absolute; right: calc(100% + 10px); top: 50%; transform: translateY(-50%); color: #ff4d54; font-weight: 700; pointer-events: none; visibility: hidden; }
+@media (hover: hover) {
+    .rt-ab-seek:is(:hover, :active) output:not(:empty) { visibility: visible; }
+    .rt-player__timeline:has(.rt-ab-seek:is(:hover, :active) output:not(:empty)) > :first-child { visibility: hidden; }
+}
 .rt-ab-vol-btn .wave, .rt-ab-vol-btn .cross { display: none; }
 .rt-ab-vol[data-level="low"] .wave1, .rt-ab-vol[data-level="high"] .wave, .rt-ab-vol[data-level="off"] .cross { display: inline; }
 .rt-ab .rt-ab-vol[data-level="off"] .rt-ab-vol-btn { color: #ff4d54 !important; }
@@ -205,25 +217,32 @@
 .rt-ab-list ul::-webkit-scrollbar { width: 17px; }
 .rt-ab-list ul::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
 .rt-ab-list ul::-webkit-scrollbar-track { background: linear-gradient(rgba(255, 255, 255, .22), rgba(255, 255, 255, .22)) center / 2px 100% no-repeat; }
-.rt-ab-list ul::-webkit-scrollbar-thumb { min-height: 28px; border: solid transparent; border-width: 0 6px; border-radius: 0; background: #fff content-box; }
+.rt-ab-list ul::-webkit-scrollbar-thumb { min-height: 28px; border: solid transparent; border-width: 0 6px; border-radius: 0; background: currentColor content-box; } /* the list's white; written as #fff, the dark mode paints it black */
 .rt-ab-list ul::-webkit-scrollbar-thumb:is(:hover, :active) { border-width: 0 5px; }
 /* Firefox has no such parts, only a width and colours. (Elsewhere these two would switch the parts above off.) */
 @supports not selector(::-webkit-scrollbar) { .rt-ab-list ul { scrollbar-width: thin; scrollbar-color: #fff rgba(255, 255, 255, .16); padding-right: 6px; } }
 /* Three rows of 56px at a time; the rest is a scroll away. */
 .rt-ab-list li { margin: 0; scroll-snap-align: start; }
-.rt-ab-list li button { --station: #ed1c24; --fill: #ed1c24; position: relative; display: grid; grid-template-columns: 44px minmax(0, 1fr) 24px; align-items: center; gap: 12px; width: 100%; padding: 6px 10px 6px 12px; border: 0; border-radius: 0; background: transparent; color: #fff; font: inherit; font-size: .92rem; font-weight: 700; text-align: left; cursor: pointer; }
+.rt-ab-list li button { position: relative; display: grid; grid-template-columns: 44px minmax(0, 1fr) 24px; align-items: center; gap: 12px; width: 100%; padding: 6px 10px 6px 12px; border: 0; border-radius: 0; background: transparent; color: #fff; font: inherit; font-size: .92rem; font-weight: 700; text-align: left; cursor: pointer; }
 .rt-ab-list li button:hover { background: var(--ab-soft); }
-.rt-ab-list li button::before { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 4px; background: var(--station); }
-.rt-ab-list li button[aria-current="true"] { background: var(--fill); }
+.rt-ab-list li button::before { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 4px; background: #ed1c24; }
+.rt-ab-list li button[aria-current="true"] { background: #ed1c24; }
 .rt-ab-list li button[aria-current="true"]::before { display: none; }
-/* The colours of the now playing view and the mini player; --fill is the same colour, darker where white text needs it. A new station is red until it gets a line here. */
-.rt-ab-list li [data-station="radiotedu-classic"] { --station: #a63aa1; --fill: #a63aa1; }
-.rt-ab-list li [data-station="radiotedu-jazz"] { --station: #cf7000; --fill: #ad5d00; }
-.rt-ab-list li [data-station="radiotedu-lofi"] { --station: #1b72ee; --fill: #1b6be0; }
-.rt-ab-list li [data-station="radiotedu-rock"] { --station: #7a3fd0; --fill: #7a3fd0; }
-.rt-ab-list li [data-station="radiotedu-spark"] { --station: #d3ec10; --fill: #d3ec10; }
+/* The colours of the now playing view and the mini player; a playing row has the same colour, darker where white text needs it. A new station is red until it gets a line here. */
+/* Written out, not as variables: the theme toggle plugin copies every rule once and would give all of them the last station's colour. */
+.rt-ab-list li [data-station="radiotedu-classic"]::before { background: #a63aa1; }
+.rt-ab-list li [data-station="radiotedu-classic"][aria-current="true"] { background: #a63aa1; }
+.rt-ab-list li [data-station="radiotedu-jazz"]::before { background: #cf7000; }
+.rt-ab-list li [data-station="radiotedu-jazz"][aria-current="true"] { background: #ad5d00; }
+.rt-ab-list li [data-station="radiotedu-lofi"]::before { background: #1b72ee; }
+.rt-ab-list li [data-station="radiotedu-lofi"][aria-current="true"] { background: #1b6be0; }
+.rt-ab-list li [data-station="radiotedu-rock"]::before { background: #7a3fd0; }
+.rt-ab-list li [data-station="radiotedu-rock"][aria-current="true"] { background: #7a3fd0; }
+.rt-ab-list li [data-station="radiotedu-spark"]::before { background: #d3ec10; }
+.rt-ab-list li [data-station="radiotedu-spark"][aria-current="true"] { background: #d3ec10; }
+.rt-ab-list li [data-station="radiotedu-maincharacter"]::before { background: #f0505c; }
+.rt-ab-list li [data-station="radiotedu-maincharacter"][aria-current="true"] { background: #d02f3f; }
 .rt-ab-list li [data-station="radiotedu-spark"][aria-current="true"] { color: #111113; }
-.rt-ab-list li [data-station="radiotedu-maincharacter"] { --station: #f0505c; --fill: #d02f3f; }
 .rt-ab-list li button:focus-visible { outline-offset: -2px; }
 .rt-ab-list img { width: 44px; height: 44px; display: block; object-fit: cover; background: #0b0b0c; }
 .rt-ab-list li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

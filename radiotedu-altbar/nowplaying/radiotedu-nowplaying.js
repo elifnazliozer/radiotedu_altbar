@@ -2,8 +2,9 @@
  * RadioTEDU Now Playing
  * Opens the theme's bottom player bar into a full-screen view: cover and lyrics side by side,
  * with a line between them that can be dragged until either one fills the screen.
- * The bar itself stays at the bottom and keeps doing the playing; this file only reads it
- * (data-rt-* attributes), so the theme needs no changes. No dependencies.
+ * While the view is open the bar's buttons sit below the cover, or, if the listener prefers, the bar itself comes up
+ * whenever the mouse moves; a button at the top switches between the two. Either way the bar keeps doing the
+ * playing; this file reads it (data-rt-* attributes) and presses its buttons, so the theme needs no changes. No dependencies.
  */
 (() => {
     'use strict';
@@ -23,21 +24,26 @@
     const LABELS = {
         tr: {
             region: 'Şimdi çalıyor', open: 'Tam ekran aç', close: 'Küçült', lyrics: 'Sözler', divider: 'Kapak ve sözler arasındaki çizgi',
-            fullscreen: 'Tarayıcıyı tam ekran yap', exitFullscreen: 'Tam ekrandan çık', sync: 'Sözleri senkronla', synced: 'Sözler senkronlandı', syncFailed: 'Senkronlanamadı',
-            loading: 'Sözler aranıyor', none: 'Bu şarkının sözleri bulunamadı', noTrack: 'Sözler için bir istasyon çal',
-            error: 'Sözler yüklenemedi', retry: 'Tekrar dene', toCover: 'Kapağı göster',
+            useBar: 'Alt barı kullan (fareyi oynatınca gelir)', useDeck: 'Düğmeleri kapağın altında göster', hint: 'Farklı bir görünüm dene', live: 'Canlı', fullscreen: 'Tarayıcıyı tam ekran yap', exitFullscreen: 'Tam ekrandan çık', sync: 'Sözleri senkronla', synced: 'Sözler senkronlandı', syncFailed: 'Senkronlanamadı',
+            loading: 'Sözler aranıyor', noTrack: 'Sözler için bir istasyon çal',
+            error: 'Sözler yüklenemedi', retry: 'Tekrar dene',
+            play: 'Oynat', pause: 'Duraklat', prev: 'Önceki istasyon', next: 'Sonraki istasyon', back: '15 saniye geri', ahead: '30 saniye ileri', seek: 'Oynatma konumu',
+            mute: 'Sesi kapat', unmute: 'Sesi aç', volume: 'Ses düzeyi', stations: 'İstasyonlar', loadingStations: 'Yükleniyor…', noStations: 'İstasyonlar yüklenemedi. Biraz sonra tekrar dene.',
         },
         en: {
             region: 'Now playing', open: 'Open full screen', close: 'Minimise', lyrics: 'Lyrics', divider: 'Line between cover and lyrics',
-            fullscreen: 'Make the browser full screen', exitFullscreen: 'Exit full screen', sync: 'Sync the lyrics', synced: 'Lyrics synced', syncFailed: 'Could not sync',
-            loading: 'Looking for lyrics', none: 'No lyrics found for this song', noTrack: 'Play a station to see lyrics',
-            error: 'Lyrics could not be loaded', retry: 'Try again', toCover: 'Show the cover',
+            useBar: 'Use the bottom bar (appears when the mouse moves)', useDeck: 'Show the buttons below the cover', hint: 'Try a different look', live: 'Live', fullscreen: 'Make the browser full screen', exitFullscreen: 'Exit full screen', sync: 'Sync the lyrics', synced: 'Lyrics synced', syncFailed: 'Could not sync',
+            loading: 'Looking for lyrics', noTrack: 'Play a station to see lyrics',
+            error: 'Lyrics could not be loaded', retry: 'Try again',
+            play: 'Play', pause: 'Pause', prev: 'Previous station', next: 'Next station', back: 'Back 15 seconds', ahead: 'Ahead 30 seconds', seek: 'Playback position',
+            mute: 'Mute', unmute: 'Unmute', volume: 'Volume', stations: 'Stations', loadingStations: 'Loading…', noStations: 'Stations could not be loaded. Try again shortly.',
         },
     };
     const L = () => LABELS[String(document.documentElement.lang || 'tr').slice(0, 2).toLowerCase()] || LABELS.en;
 
     const pick = (selector) => player.querySelector(selector);
     const audio = pick('[data-rt-player-audio]') || document.querySelector('audio');
+    const deck = window.RadioTEDUBar || null; // the bar's own functions; without them (another theme version) the bar simply stays in view
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
     const stacked = matchMedia('(max-width: 820px) and (orientation: portrait)'); // same query as in the CSS
 
@@ -56,6 +62,7 @@
     const isPlaying = () => (audio ? !audio.paused : player.classList.contains('is-playing'));
 
     // Like fetch + json, but gives up after a while: a server that never answers must not leave the view searching for ever.
+    let quietUntil = 0; // no extra questions before this moment
     const getJson = async (url, signal, ms) => {
         const control = new AbortController();
         const stop = () => control.abort();
@@ -65,6 +72,9 @@
         try {
             const response = await fetch(url, { signal: control.signal, headers: { Accept: 'application/json' } });
             const at = performance.now();
+            // The site answers 120 questions a minute per address, and a whole campus can share one. The theme needs them more than we do.
+            const [left, reset] = ['RateLimit-Remaining', 'RateLimit-Reset'].map((header) => Number.parseInt(response.headers.get(header), 10));
+            if (new URL(url).origin === location.origin && (response.status === 429 || left < 50)) quietUntil = at + (reset > 0 && reset <= 120 ? reset : 60) * 1000;
             return { ok: response.ok, status: response.status, date: Date.parse(response.headers.get('date')), at, body: response.ok ? await response.json() : null };
         } finally {
             clearTimeout(limit);
@@ -112,42 +122,26 @@
     let heardFrom = null; // { at: performance.now(), time: audio.currentTime } when the current connection began to deliver
     const markConnected = () => { heardFrom = { at: performance.now(), time: audio.currentTime }; };
     if (audio) {
-        audio.addEventListener('loadstart', () => { heardFrom = null; });
+        ['emptied', 'loadstart'].forEach((type) => audio.addEventListener(type, () => { heardFrom = null; }));
         audio.addEventListener('loadedmetadata', markConnected);
         if (audio.readyState > 0) markConnected();
     }
     const listenerLag = () => {
-        if (!heardFrom) return null;
+        const off = heardFrom ? '' : player.dataset.abOff; // paused and let go: the song goes on, as if just tuned in
+        if (!heardFrom && !off) return null;
         let burst = 0;
         try {
-            const { hostname, pathname } = new URL(audio.currentSrc || audio.src);
+            const { hostname, pathname } = new URL(off || audio.currentSrc || audio.src);
             if (hostname === 'stream.radiotedu.com') burst = BURST_BITS / bitrate(pathname);
         } catch { /* no address: count only the pauses */ }
+        if (off) return burst + 0.2;
         return Math.max(0, burst + 0.2 + (performance.now() - heardFrom.at) / 1000 - (audio.currentTime - heardFrom.time));
     };
 
     // ---- Lyrics (LRCLIB, the same source the theme uses, but keeping the timestamps) ----
 
-    const normalize = (value) => String(value || '')
-        .toLowerCase().replace(/ı/g, 'i').normalize('NFKD').replace(/[\u0300-\u036f'’‘`´]/g, '')
-        .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
-        .replace(/\b(feat|featuring|ft)\b\.?.*$/, ' ')
-        .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-
-    // 'remix', 'live'... when the part in brackets or after a dash says so, else ''
-    const version = (title) => (String(title || '').toLowerCase().match(/[([][^)\]]*[)\]]|\s[-–—]\s.*$/g) || []).join(' ')
-        .match(/\b(remix|mix|live|canlı|acoustic|akustik|unplugged|sped|slowed|extended|demo|cover)\b/)?.[1] || '';
-
-    const matchScore = (item, track, artist) => {
-        const wantTrack = normalize(track), wantArtist = normalize(artist);
-        const gotTrack = normalize(item.trackName || item.name), gotArtist = normalize(item.artistName);
-        if (!wantTrack || !gotTrack) return -1;
-        // A remix or live take has other timings than the original: only a last resort, and then without timestamps (see findLyrics).
-        let score = version(item.trackName || item.name) === version(track) ? 0 : -1;
-        score += gotTrack === wantTrack ? 12 : (gotTrack.includes(wantTrack) || wantTrack.includes(gotTrack) ? 5 : -8);
-        if (wantArtist) score += gotArtist === wantArtist ? 8 : (gotArtist && (gotArtist.includes(wantArtist) || wantArtist.includes(gotArtist)) ? 3 : -5);
-        return score;
-    };
+    // Only the very song on air counts (see isSameSong in radiotedu-altbar-song.js): better no lyrics than those of another song.
+    const isSameSong = (item, track, artist) => window.RadioTEDUSong?.isSameSong?.(item, track, artist) === true;
 
     const parseSynced = (source) => {
         const lines = [];
@@ -170,6 +164,9 @@
         return [...group].sort((a, b) => first(a) - first(b))[Math.floor((group.length - 1) / 2)];
     };
 
+    // Bands that play without singing, but for whom the archive has nothing except wrong words. Add a name here when another turns up.
+    const NO_WORDS = /^(the )?ventures$/i;
+
     const found = new Map(); // answers of this visit, so that reopening the view does not search again
     const findLyrics = async (track, artist, signal) => {
         const key = `${artist}\n${track}`;
@@ -185,31 +182,37 @@
             const parts = track.match(/^(.+?)\s+[-–—]\s+(.+)$/);
             if (parts) [, artist, track] = parts;
         }
-        const clean = track.replace(/\s*[[(].*$/, '').trim() || track;
-        const queries = [[track, artist], [clean, artist], [clean, '']]
+        const clean = track.replace(/\s*[[(].*$/, '').replace(/\s[-–—]\s.*$/, '').trim() || track;
+        const lead = artist.split(/\s*(?:,|;|&|\bfeat\b|\bfeaturing\b|\bft\b)/i)[0].trim() || artist;
+        if (!artist) return null; // a title alone does not say which song it is
+        // The last one finds artists the archive spells in another way; its answers must pass the same test.
+        const queries = [[track, artist], [clean, lead], [clean, '']]
             .filter(([t, a], i, all) => all.findIndex((q) => q[0] === t && q[1] === a) === i);
         let answered = false;
+        let silent = null; // the song itself was found, but without words
         for (const [t, a] of queries) {
             const query = new URLSearchParams({ track_name: t });
             if (a) query.set('artist_name', a);
             const { ok, body: results } = await getJson(`https://lrclib.net/api/search?${query}`, signal, 10000);
             if (!ok) continue;
             answered = true;
-            const ranked = (Array.isArray(results) ? results : [])
-                .filter((item) => !item.instrumental && (item.syncedLyrics || item.plainLyrics))
-                .map((item) => ({ item, score: matchScore(item, track, artist) + (item.syncedLyrics ? 2 : 0) }))
-                .filter((entry) => entry.score >= 9 || (entry.score >= 7 && !entry.item.syncedLyrics))
-                .sort((x, y) => y.score - x.score);
-            const best = usualVersion(ranked.filter((entry) => entry.score === ranked[0].score).map((entry) => entry.item));
-            if (!best) continue;
-            const sameVersion = version(best.trackName || best.name) === version(track);
-            const timed = parseSynced(best.syncedLyrics);
-            const synced = sameVersion && timed.length > 0;
-            const lines = synced ? timed : parsePlain(best.plainLyrics || timed.map((line) => line.text).join('\n'));
-            if (lines.length) return { lines, synced, duration: sameVersion ? Number(best.duration) || 0 : 0 };
+            const same = (Array.isArray(results) ? results : []).filter((item) => isSameSong(item, track, artist));
+            if (!same.length) continue;
+            const wordless = same.filter((item) => item.instrumental);
+            const written = same.filter((item) => !item.instrumental && (item.syncedLyrics || item.plainLyrics));
+            // Several people entered it as an instrumental: then the entries with words have somebody else's.
+            if (!written.length || wordless.length * 4 >= same.length || NO_WORDS.test(artist)) {
+                silent ||= { lines: [], synced: false, duration: Number(usualVersion(same).duration) || 0 };
+                if (wordless.length) break;
+                continue;
+            }
+            const timed = written.filter((item) => parseSynced(item.syncedLyrics).some((line) => line.text));
+            const best = usualVersion(timed.length ? timed : written);
+            const lines = timed.length ? parseSynced(best.syncedLyrics) : parsePlain(best.plainLyrics);
+            if (lines.length) return { lines, synced: timed.length > 0, duration: Number(best.duration) || 0 };
         }
         if (!answered) throw new Error('LRCLIB unavailable');
-        return null;
+        return silent;
     };
 
     // ---- Colour: every station has its own set, built around the accent in its logo ----
@@ -239,21 +242,29 @@
 
     const icon = (body) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
     const ICONS = {
-        cover: icon('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/>'),
         lyrics: icon('<circle cx="16" cy="8" r="5"/><path d="m11 8.6-6.4 8.7a1.2 1.2 0 0 0 .1 1.6l.5.5a1.2 1.2 0 0 0 1.6.1L15.4 13"/>'),
         grip: icon('<path d="M9.5 7v10M14.5 7v10"/>'),
         up: icon('<path d="m6 15 6-6 6 6"/>'),
         down: icon('<path d="m6 9 6 6 6-6"/>'),
         full: icon('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
-        noLyrics: icon('<circle cx="16" cy="8" r="5"/><path d="m11 8.6-6.4 8.7a1.2 1.2 0 0 0 .1 1.6l.5.5a1.2 1.2 0 0 0 1.6.1L15.4 13M3 3l18 18"/>'),
+        toBar: icon('<path d="M4 5h16v14H4zM4 14.5h16M7.5 16.8h9"/>'),
+        toDeck: icon('<path d="M6.5 4h11v11h-11z"/><path d="M7 19.5h.01M12 19.5h.01M17 19.5h.01" stroke-width="3"/>'),
         offline: icon('<path d="M12 4 2.5 20h19zM12 10v4.5M12 17.2v.1"/>'),
         retry: icon('<path d="M20 11a8 8 0 1 0-2.3 6.7M20 4v7h-7"/>'),
         sync: icon('<path d="M20 11A8 8 0 0 0 5.6 7.2L4 9M4 4v5h5M4 13a8 8 0 0 0 14.4 3.8L20 15M20 20v-5h-5"/>'),
         done: icon('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
+        // the bar's own signs
+        prev: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M5.5 6v12M18.5 6v12L9.5 12z"/></svg>',
+        next: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M18.5 6v12M5.5 6v12l9-6z"/></svg>',
+        play: '<svg class="to-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>',
+        pause: '<svg class="to-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.5 5h4v14h-4zM13.5 5h4v14h-4z"/></svg>',
+        volume: icon('<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="wave wave1" d="M15.2 9.2a4 4 0 0 1 0 5.6"/><path class="wave" d="M17.8 6.6a7.6 7.6 0 0 1 0 10.8"/><path class="cross" d="m15.5 9.5 5 5m0-5-5 5"/>'),
+        stations: icon('<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>'),
     };
 
-    const OPEN_MS = 560, CLOSE_MS = 440, BAR_MS = 440;
-    const IDLE_MS = 2000; // the bar slides away after the mouse has been still for this long
+    const OPEN_MS = 560, CLOSE_MS = 440;
+    const SPLIT_MS = 700, FADE_MS = 280; // the lyrics side closing or opening by itself; one song's text giving way to the next's
+    const IDLE_MS = 2000; // the bar, where it is in use, slides away after the mouse has been still for this long
     const CSS = `
         :host { --accent: #ed1c24; --on-accent: #fff; --ink: #111113; }
         *, *::before, *::after { box-sizing: border-box; }
@@ -263,9 +274,7 @@
         svg { width: 22px; height: 22px; display: block; flex-shrink: 0; }
         :focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 
-        /* Sits right behind the bar (z-index 950) and rises out of it. It reaches the bottom edge, so that nothing of the page
-           shows when the bar slides away. Nothing is laid out again at that moment: the cover grows by a transform,
-           and the lyrics already continue behind the bar. */
+        /* Sits right behind the bar (z-index 950) and rises out of it while the bar slides away below. */
         .np { position: fixed; z-index: 949; inset: 0; display: flex; flex-direction: column; overflow: hidden;
               color: #fff; font-family: "Albert Sans", "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased;
               background-color: var(--ink); visibility: hidden; transform: translate3d(0, 100%, 0); will-change: transform; contain: layout paint style;
@@ -277,7 +286,7 @@
         .bg { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
         .bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(17, 17, 19, .1) 30%, rgba(17, 17, 19, .6)); }
         .glow { position: absolute; left: 50%; top: 50%; width: var(--size); height: var(--size); margin: calc(var(--size) / -2); will-change: transform;
-                background-color: var(--color); transition: background-color 2.4s ease;
+                background-color: var(--color); transition: background-color 2.4s ease, opacity .9s ease;
                 -webkit-mask-image: radial-gradient(closest-side, #000, rgba(0, 0, 0, .74) 30%, rgba(0, 0, 0, .3) 62%, transparent);
                 mask-image: radial-gradient(closest-side, #000, rgba(0, 0, 0, .74) 30%, rgba(0, 0, 0, .3) 62%, transparent);
                 animation: var(--path) var(--time) ease-in-out infinite; }
@@ -291,51 +300,118 @@
         @keyframes roam-d { 0%, 100% { transform: translate(-46vw, 46vh); } 36% { transform: translate(10vw, 40vh) scale(1.2); } 70% { transform: translate(48vw, -30vh) scale(.9); } }
 
         .glow { animation-play-state: paused; }
+        .np:not(.is-live) .glow { opacity: 0; } /* paused: the lights go out */
         .is-settled.is-live .glow { animation-play-state: running; } /* nothing else moves while the view slides */
 
         .top { position: relative; z-index: 2; padding: 14px 24px; }
         .tools { display: flex; justify-content: flex-end; gap: 4px; }
         .tool { width: 44px; height: 44px; display: grid; place-items: center; color: rgba(255, 255, 255, .85); transition: background-color .2s, color .2s; }
         .tool:hover { background: rgba(255, 255, 255, .14); color: #fff; }
+        /* A speech bubble below the switch between the two looks. */
+        .switch { position: relative; }
+        .hint { position: absolute; right: 0; top: calc(100% + 9px); padding: 10px 14px; background: #fff; color: #111113; box-shadow: 4px 4px 0 var(--accent); font-size: 14px; line-height: 1.3; font-weight: 700; white-space: nowrap;
+                visibility: hidden; opacity: 0; transform: translateY(-6px); transition: opacity .25s, transform .3s cubic-bezier(.2, .75, .25, 1), visibility 0s .3s; }
+        .hint::before { content: ""; position: absolute; right: 14px; bottom: 100%; border: 8px solid transparent; border-top: 0; border-bottom-color: #fff; }
+        .hint.is-on { visibility: visible; opacity: 1; transform: none; transition-delay: 0s; }
 
         /* --np-split is the cover's share of the space, 0 to 100. It is registered in the page style so it can animate. */
         .views { --at: calc(var(--np-split) * 1%); position: relative; z-index: 1; flex: 1; min-height: 0; overflow: hidden; transition: --np-split .45s cubic-bezier(.22, 1, .36, 1); }
+        .is-shifting .views { transition: --np-split ${SPLIT_MS}ms cubic-bezier(.45, 0, .15, 1); }
         .is-dragging .views, .np:not(.is-settled) .views { transition: none; }
         .is-dragging { cursor: col-resize; user-select: none; -webkit-user-select: none; }
         .view { position: absolute; inset: 0; overflow: hidden; container-type: size; transition: visibility 0s; }
         .cover { right: auto; bottom: var(--bar, 92px); overflow: visible; overflow-x: clip; width: var(--at); display: grid; place-items: center; opacity: calc((var(--np-split) - 8) / 14); }
         .lyrics { left: var(--at); opacity: calc((92 - var(--np-split)) / 14); }
         [data-view="lyrics"] .cover, [data-view="cover"] .lyrics { visibility: hidden; transition-delay: .45s; }
+        .is-shifting[data-view="cover"] .lyrics { transition-delay: ${SPLIT_MS}ms; }
 
-        .divider { position: absolute; z-index: 2; top: 0; bottom: var(--bar, 92px); left: clamp(16px, var(--at), 100% - 16px); width: 32px; margin-left: -16px;
-                   display: grid; place-items: center; cursor: col-resize; touch-action: none; outline-offset: -4px; }
-        .divider::before { content: ""; position: absolute; top: 0; bottom: calc(var(--bar, 92px) * -1); left: 15px; width: 2px; background: rgba(255, 255, 255, .28); transition: opacity .2s, background-color .2s; }
+        /* Its height ignores the bar, so that the handle stays put whichever look is chosen. */
+        .divider { position: absolute; z-index: 2; top: 0; bottom: 0; left: clamp(16px, var(--at), 100% - 16px); width: 32px; margin-left: -16px;
+                   display: grid; place-items: center; cursor: col-resize; touch-action: none; outline-offset: -4px; transition: opacity .3s ease, visibility 0s; }
+        .divider::before { content: ""; position: absolute; top: 0; bottom: 0; left: 15px; width: 2px; background: rgba(255, 255, 255, .28); transition: opacity .2s, background-color .2s; }
         .divider:hover::before, .is-dragging .divider::before { background: rgba(255, 255, 255, .6); }
         [data-view="cover"] .divider::before, [data-view="lyrics"] .divider::before { opacity: 0; }
-        .is-cover-only .divider { display: none; }
+        .is-cover-only .divider { opacity: 0; visibility: hidden; transition-delay: 0s, .3s; }
         .grip { position: relative; display: grid; place-items: center; width: 24px; height: 56px; background: var(--accent); color: var(--on-accent); }
 
-        .sheet, .grip, .empty { transition: transform ${BAR_MS}ms cubic-bezier(.32, .72, 0, 1); }
-        .is-bar-away .sheet { transform: translateY(var(--drop, 0px)) scale(var(--grow, 1)); }
-        .is-bar-away :is(.grip, .empty) { transform: translateY(calc(var(--bar, 92px) / 2)); }
-
-        .sheet { --art: min(100cqw - 80px, 100cqh - 164px, 640px); width: max(var(--art), 200px); padding-bottom: 12px; }
-        .art { width: 100%; aspect-ratio: 1; background: var(--ink); box-shadow: 12px 12px 0 var(--accent); }
+        .sheet { --art: min(100cqw - 80px, 100cqh - 164px - 84px * var(--deck, 1), 640px); width: max(var(--art), min(264px, 100cqw - 16px)); padding-bottom: 12px; }
+        .art { position: relative; width: var(--art); aspect-ratio: 1; background: var(--ink); box-shadow: 12px 12px 0 var(--accent); }
         .art img { width: 100%; height: 100%; display: block; object-fit: cover; }
+        /* The last song's cover, on top of the new one until it has faded. */
+        .art .old { position: absolute; inset: 0; }
+        .words { transition: opacity ${FADE_MS}ms ease; }
+        .words.is-out { opacity: 0; }
         .title { margin-top: 32px; font-size: clamp(22px, 3.4cqh, 32px); line-height: 1.2; font-weight: 800; letter-spacing: -.02em; text-wrap: balance; overflow-wrap: anywhere;
                  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
         .artist { margin-top: 4px; font-size: 17px; font-weight: 500; color: rgba(255, 255, 255, .82); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .time { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; margin-top: 14px; font-size: 12px; font-weight: 600;
-                font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, .82); }
+                font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, .82); transition: opacity .4s ease; }
+        .time.is-off { opacity: 0; } /* keeps its place, or the cover would jump each time it comes and goes */
+        .total:empty { display: none; }
+        .rail { position: relative; min-width: 0; }
         .track { height: 4px; background: rgba(255, 255, 255, .28); overflow: hidden; }
         .fill { height: 100%; background: var(--accent); transform-origin: left; transform: scaleX(0); }
 
+        /* The bar's buttons, below the cover: volume, the three that play, stations. */
+        .deck { position: relative; z-index: 3; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; margin: 14px -11px 0; }
+        .deck > :first-child { justify-self: start; }
+        .deck > :last-child { justify-self: end; }
+        .side { position: relative; }
+        .main { display: flex; align-items: center; gap: 12px; }
+        .key { width: 44px; height: 44px; display: grid; place-items: center; font-size: 14px; font-weight: 800; transition: background-color .18s; }
+        .key:is(:hover, [aria-expanded="true"]) { background: rgba(255, 255, 255, .14); }
+        .play { --d: 5px; flex: none; width: 54px; height: 54px; margin: 0 var(--d) var(--d) 0; display: grid; place-items: center; border: 2px solid #fff; background: var(--ink);
+                box-shadow: var(--d) var(--d) 0 var(--accent); transition: transform .15s, box-shadow .15s; }
+        .play:hover { transform: translate(2px, 2px); box-shadow: calc(var(--d) - 2px) calc(var(--d) - 2px) 0 var(--accent); }
+        .play:active { transform: translate(var(--d), var(--d)); box-shadow: 0 0 0 var(--accent); }
+        .play svg { width: 30px; height: 30px; }
+        .np:not(.is-live) .to-pause, .is-live .to-play { display: none; }
+        .is-waiting .play svg { animation: wait .7s ease-in-out infinite alternate; }
+        @keyframes wait { to { opacity: .35; } }
+        .deck [data-for="podcast"], .is-podcast .deck [data-for="station"] { display: none; }
+        .is-podcast .deck [data-for="podcast"] { display: grid; }
+
+        /* The same line and handle for the volume and for a podcast's time. */
+        .slide { position: absolute; z-index: 1; inset: 50% 0 auto; width: 100%; height: 28px; margin: -14px 0 0; padding: 0; background: none; color: #fff; cursor: pointer; touch-action: none; -webkit-appearance: none; appearance: none; }
+        .slide::-webkit-slider-runnable-track { height: 16px; background: none; }
+        .slide::-moz-range-track { height: 16px; background: none; }
+        .slide::-webkit-slider-thumb { -webkit-appearance: none; width: 7px; height: 16px; border: 0; border-radius: 0; background: #fff; transition: transform .15s; }
+        .slide::-moz-range-thumb { width: 7px; height: 16px; border: 0; border-radius: 0; background: #fff; transition: transform .15s; }
+        .slide:is(:hover, :active)::-webkit-slider-thumb { transform: scaleY(1.3); }
+        .slide:is(:hover, :active)::-moz-range-thumb { transform: scaleY(1.3); }
+        .panel { border: 1px solid rgba(255, 255, 255, .16); background: var(--ink); box-shadow: 0 10px 32px rgba(0, 0, 0, .45); }
+
+        /* The padding below the panel bridges the way up, so the mouse never leaves on its way to the slider. */
+        .vol-pop { position: absolute; left: 0; bottom: 100%; padding-bottom: 8px; visibility: hidden; opacity: 0; transform: translateY(8px); transition: opacity .16s, transform .2s cubic-bezier(.2, .75, .25, 1), visibility 0s .2s; }
+        .vol.is-open .vol-pop { visibility: visible; opacity: 1; transform: none; transition-delay: 0s; }
+        .vol .panel { display: flex; align-items: center; gap: 14px; width: 204px; height: 44px; padding: 0 14px 0 16px; }
+        .vol .rail { flex: 1; }
+        .vol .track { height: 2px; }
+        .vol output { width: 34px; flex: none; text-align: right; font-size: 12px; font-weight: 600; color: rgba(255, 255, 255, .74); font-variant-numeric: tabular-nums; }
+        .wave, .cross { display: none; }
+        [data-level="low"] .wave1, [data-level="high"] .wave, [data-level="off"] .cross { display: inline; }
+        [data-level="off"] > .key { color: #ff4d54; }
+
+        .list { position: absolute; right: 0; bottom: calc(100% + 8px); text-align: left; width: min(300px, 100cqw - 16px); }
+        .list h2 { padding: 14px 16px 10px; font-size: 11.5px; line-height: 1.3; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; }
+        .list ul { list-style: none; margin: 0 0 6px; padding: 0 4px; max-height: max(112px, min(280px, 100cqh - 190px)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .6) transparent; }
+        .list li button { position: relative; display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 12px; width: 100%; padding: 6px 10px 6px 12px; font-size: 15px; font-weight: 700; text-align: left; outline-offset: -2px; }
+        .list li button::before { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 4px; background: var(--stripe, #ed1c24); }
+        .list li button:hover { background: rgba(255, 255, 255, .14); }
+        .list li button[aria-current="true"] { background: var(--row, #ed1c24); color: var(--on-row, #fff); }
+        .list li button[aria-current="true"]::before { display: none; }
+        .list img { width: 44px; height: 44px; display: block; object-fit: cover; background: #0b0b0c; }
+        .list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .list p { padding: 4px 16px 18px; color: rgba(255, 255, 255, .74); font-size: 14px; }
+        /* The cover's side pulled very narrow */
+        @container (max-width: 290px) { .deck { grid-template-columns: auto; justify-content: center; margin-inline: 0; } .deck > .side { display: none; } }
+
         .scroller { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6cqh clamp(24px, 20cqw - 80px, 260px) 55cqh; outline-offset: -4px;
                     scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .35) transparent;
-                    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 56px, #000 calc(100% - 72px - var(--np-fade)), transparent calc(100% - var(--np-fade)));
-                    mask-image: linear-gradient(to bottom, transparent, #000 56px, #000 calc(100% - 72px - var(--np-fade)), transparent calc(100% - var(--np-fade)));
-                    --np-fade: var(--bar, 92px); transition: --np-fade ${BAR_MS}ms cubic-bezier(.32, .72, 0, 1); }
-        .is-bar-away .scroller { --np-fade: 0px; }
+                    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 56px, #000 calc(100% - 72px - var(--bar, 92px)), transparent calc(100% - var(--bar, 92px)));
+                    mask-image: linear-gradient(to bottom, transparent, #000 56px, #000 calc(100% - 72px - var(--bar, 92px)), transparent calc(100% - var(--bar, 92px))); }
+        :is(.scroller, .empty) { transition: opacity ${FADE_MS + 120}ms ease; }
+        .lyrics.is-out :is(.scroller, .empty, .resync) { opacity: 0; transition-duration: ${FADE_MS}ms; }
         .line { width: fit-content; max-width: 100%; padding: .26em 0; font-size: clamp(24px, 16px + 2.3cqw, 56px); line-height: 1.2; font-weight: 800; letter-spacing: -.02em;
                 text-wrap: balance; overflow-wrap: anywhere; color: #fff; transition: color .3s ease; }
         .is-synced .line { cursor: pointer; color: rgba(255, 255, 255, .58); }
@@ -345,15 +421,22 @@
 
         .empty { position: absolute; inset: 0 0 var(--bar, 92px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; }
         .state svg { width: 96px; height: 96px; stroke-width: 1.25; color: rgba(255, 255, 255, .7); }
-        .empty[data-status="loading"] .state { animation: breathe 1.6s ease-in-out infinite; }
+        /* Most answers come at once: the sign for searching only shows when it takes longer. */
+        .empty[data-status="loading"] .state { animation: appear .5s .8s ease backwards, breathe 1.6s 1.3s ease-in-out infinite; }
+        @keyframes appear { from { opacity: 0; } }
         @keyframes breathe { 50% { opacity: .35; } }
         .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
         .pill { display: grid; place-items: center; width: 56px; height: 48px; background: var(--accent); color: var(--on-accent);
-                transition: transform .15s; }
+                transition: transform .15s, opacity ${FADE_MS + 120}ms ease, background-color .2s, color .2s; }
         .pill:hover { transform: scale(1.04); }
         .empty .pill { margin-top: 14px; }
-        /* Stays put when the bar slides away: a button must not move under the mouse. Quiet while the lyrics follow the song, in the station's accent once the listener has scrolled away. */
-        .resync { position: absolute; right: 24px; bottom: calc(20px + var(--bar, 92px)); width: 48px; background: var(--ink); color: #fff; transition: background-color .2s, color .2s; }
+        .pills { position: absolute; right: 24px; bottom: calc(20px + var(--bar, 92px) + env(safe-area-inset-bottom)); display: flex; gap: 10px; }
+        /* With the lyrics alone on the screen there is no cover, so no buttons below it: this one stands in. */
+        .np:not([data-view="lyrics"]) .quick, .with-bar :is(.deck, .quick) { display: none; }
+        .with-bar { --deck: 0; }
+        .quick { width: 48px; }
+        /* Quiet while the lyrics follow the song, in the station's accent once the listener has scrolled away. */
+        .resync { width: 48px; background: var(--ink); color: #fff; }
         .resync:hover { transform: none; }
         .resync.is-away { background: var(--accent); color: var(--on-accent); }
         .resync[aria-busy="true"] svg { animation: turn .8s linear infinite; }
@@ -366,32 +449,42 @@
         @media (max-height: 520px) { .top { padding-block: 8px; } }
         /* Little height (half a phone screen, a phone on its side): song name beside the cover instead of below it. */
         @container (max-height: 380px) and (min-width: 320px) {
-            .sheet { width: auto; max-width: calc(100cqw - 48px); display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 32px; padding: 0; }
-            .art { width: min(100cqh - 48px, 44cqw); }
+            .sheet { width: min(100cqw - 48px, 460px); max-width: none; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 32px; padding: 0; }
+            .art { width: max(48px, min(100cqh - 48px - 64px * var(--deck, 1), 40cqw, 200px)); }
+            .deck { grid-column: 1 / -1; margin-top: 24px; }
             .title { margin-top: 0; }
             .artist { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; } /* a narrow column, but room below */
         }
         /* Upright phones and tablets: cover above, lyrics below, and the line moves up and down. */
         @media (max-width: 820px) and (orientation: portrait) {
-            .sheet { --art: min(100cqw - 48px, 100cqh - 154px, 520px); }
-            .views { --at: calc((100% - var(--bar, 92px)) * var(--np-split) / 100); }
+            .views { --at: min(100% * var(--np-split) / 100, 100% - var(--bar, 92px)); }
             .cover { right: 0; bottom: auto; width: auto; height: var(--at); overflow: clip; }
             [data-view="cover"] .cover { overflow: visible; }
-            .is-bar-away .grip { transform: none; }
             .lyrics { left: 0; top: var(--at); }
             .is-dragging { cursor: row-resize; }
             .divider { left: 0; right: 0; bottom: auto; top: clamp(16px, var(--at), 100% - var(--bar, 92px) - 16px); width: auto; height: 32px; margin: -16px 0 0; cursor: row-resize; }
             .divider::before { left: 0; right: 0; bottom: auto; top: 15px; width: auto; height: 2px; }
             .grip { width: 56px; height: 24px; }
             .grip svg { rotate: 90deg; }
+            /* The cover in the middle, the song and its time centred below it, however the space is shared. Only on the smallest phones are they side by side. */
+            @container (min-height: 340px) {
+                .sheet { --air: clamp(0px, (100cqh - 340px) / 4, 27px); --art: min(100cqw - 48px, 100cqh - 143px - 69px * var(--deck, 1) - var(--air), 520px); display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; width: 100%; max-width: none; padding: 0 24px calc(16px + var(--air) / 3); text-align: center; }
+                .art { width: var(--art); }
+                .words { width: 100%; }
+                .title { margin-top: calc(22px + var(--air) / 3); -webkit-line-clamp: 1; }
+                .artist { display: block; margin-top: 4px; font-size: 16px; line-height: 1.3; white-space: nowrap; }
+                .time { width: max(var(--art), 200px); max-width: 100%; margin: 12px auto 0; line-height: 1.3; }
+                .deck { width: max(var(--art), min(280px, 100%)); margin: calc(10px + var(--air) / 3) 0 0; }
+            }
+            @container (min-height: 480px) { .title { -webkit-line-clamp: 2; } }
         }
         @media (prefers-reduced-motion: reduce) {
             .np, .np.is-open { transform: none; transition: opacity .2s ease, visibility 0s .2s; }
             .np { opacity: 0; }
             .np.is-open { opacity: 1; transition-delay: 0s; }
-            .sheet, .grip, .empty, .scroller { transition: none; }
-            .views { transition: none; }
-            .glow, .state, .resync svg { animation: none !important; }
+            .views, .divider, .words, .time, .scroller, .empty, .resync { transition: none !important; }
+            .glow, .state, .resync svg, .play svg { animation: none !important; }
+            .is-waiting .play svg { opacity: .5; }
             .g1 { transform: translate(-34vw, -30vh); } .g2 { transform: translate(38vw, 10vh); } .g3 { transform: translate(0, 46vh); } .g4 { transform: translate(-44vw, 44vh); }
         }
     `;
@@ -407,6 +500,7 @@
             </div>
             <header class="top">
                 <div class="tools">
+                    <div class="switch"><button type="button" class="tool choice"></button><button type="button" class="hint"></button></div>
                     <button type="button" class="tool full">${ICONS.full}</button>
                     <button type="button" class="tool close">${ICONS.down}</button>
                 </div>
@@ -415,17 +509,34 @@
                 <div class="view cover">
                     <div class="sheet">
                         <div class="art"><img alt=""></div>
-                        <div>
+                        <div class="words">
                             <h2 class="title"></h2>
                             <p class="artist"></p>
-                            <div class="time" hidden><span class="now"></span><div class="track"><div class="fill"></div></div><span class="total"></span></div>
+                            <div class="time is-off"><span class="now"></span><div class="rail"><div class="track"><div class="fill"></div></div><input class="slide seek" type="range" min="0" max="100" step="0.1" value="0" hidden></div><span class="total"></span></div>
+                        </div>
+                        <div class="deck">
+                            <div class="side vol">
+                                <button type="button" class="key vol-key" aria-expanded="false">${ICONS.volume}</button>
+                                <div class="vol-pop"><div class="panel"><div class="rail"><div class="track"><div class="fill"></div></div><input class="slide level" type="range" min="0" max="1" step="0.01"></div><output></output></div></div>
+                            </div>
+                            <div class="main">
+                                <button type="button" class="key prev" data-for="station">${ICONS.prev}</button>
+                                <button type="button" class="key back" data-for="podcast">−15</button>
+                                <button type="button" class="play">${ICONS.play}${ICONS.pause}</button>
+                                <button type="button" class="key next" data-for="station">${ICONS.next}</button>
+                                <button type="button" class="key ahead" data-for="podcast">+30</button>
+                            </div>
+                            <div class="side stations">
+                                <button type="button" class="key list-key" aria-expanded="false" aria-controls="np-stations">${ICONS.stations}</button>
+                                <div class="list panel" id="np-stations" hidden><h2></h2><ul></ul><p hidden></p></div>
+                            </div>
                         </div>
                     </div>
                 </div>
                 <div class="view lyrics">
                     <div class="scroller" tabindex="0" hidden></div>
                     <div class="empty"><div class="state"></div><p class="sr" role="status"></p><button type="button" class="pill action" hidden></button></div>
-                    <button type="button" class="pill resync" hidden>${ICONS.sync}</button>
+                    <div class="pills"><button type="button" class="pill quick">${ICONS.play}${ICONS.pause}</button><button type="button" class="pill resync" hidden>${ICONS.sync}</button></div>
                     <p class="sr sync-text" role="status"></p>
                 </div>
                 <div class="divider" role="separator" tabindex="0" aria-valuemin="0" aria-valuemax="100"><span class="grip">${ICONS.grip}</span></div>
@@ -435,21 +546,21 @@
     const $ = (selector) => root.querySelector(selector);
     const el = {
         np: $('.np'), full: $('.full'), close: $('.close'),
-        views: $('.views'), divider: $('.divider'), art: $('.art img'), title: $('.title'), artist: $('.artist'), time: $('.time'), now: $('.now'), total: $('.total'), fill: $('.fill'),
-        lyricsView: $('.lyrics'), cover: $('.cover'), sheet: $('.sheet'), scroller: $('.scroller'), empty: $('.empty'), state: $('.state'), stateText: $('.sr'), action: $('.action'), resync: $('.resync'), syncText: $('.sync-text'),
+        views: $('.views'), divider: $('.divider'), art: $('.art img'), words: $('.words'), title: $('.title'), artist: $('.artist'), time: $('.time'), now: $('.now'), total: $('.total'), fill: $('.fill'),
+        choice: $('.choice'), hint: $('.hint'), deck: $('.deck'), seek: $('.seek'), quick: $('.quick'), play: $('.play'), vol: $('.vol'), volKey: $('.vol-key'), level: $('.level'), volFill: $('.vol .fill'), volText: $('.vol output'),
+        stations: $('.stations'), listKey: $('.list-key'), list: $('.list'), rows: $('.list ul'), note: $('.list p'),
+        lyricsView: $('.lyrics'), sheet: $('.sheet'), scroller: $('.scroller'), empty: $('.empty'), state: $('.state'), stateText: $('.sr'), action: $('.action'), resync: $('.resync'), syncText: $('.sync-text'),
     };
 
     // Page-level rules: only the few things outside the shadow root that must react to the open view.
     const pageStyle = document.createElement('style');
     pageStyle.textContent = `
         @property --np-split { syntax: '<number>'; inherits: true; initial-value: 50; }
-        @property --np-fade { syntax: '<length>'; inherits: false; initial-value: 0px; }
         /* Hiding the page's scrollbar must not shift anything: its width is given back to the page and the bar. */
         html.rt-np-open { overflow: hidden; }
         .rt-np-open body { padding-right: var(--rt-np-gap, 0px); }
         .rt-np-open .rt-player { border-right: var(--rt-np-gap, 0px) solid transparent; }
-        .rt-np-open .rt-player { transition: transform ${BAR_MS}ms cubic-bezier(.32, .72, 0, 1); }
-        .rt-np-open.rt-np-bar-away .rt-player { transform: translateY(100%); }
+        .rt-np-bar-away .rt-player { transform: translateY(calc(100% + 16px)); }
         @media (prefers-reduced-motion: reduce) { .rt-np-open .rt-player { transition: none; } }
         .rt-np-open .rt-player__lyrics { display: none !important; }
         .rt-np-open :is([id^="rt-winter-"], [class^="rt-winter-"]) { visibility: hidden !important; }
@@ -475,6 +586,7 @@
     let lyricsAllowed = null; // whether the current station can have lyrics; null = decide afresh
     let following = true;
     let activeLine = -1;
+    let drawn = null;       // the song whose lines are on screen: during a change of song that is still the one before
     let ownClock = null;    // { key, clock }: set by tapping a line when the station's start time could not be used
     let timer = null;
     let returnFocus = null;
@@ -482,7 +594,7 @@
     let settled = Promise.resolve(); // resolves when the opening slide has finished
 
     // Seconds into the song for what is coming out of the speakers right now. Below zero: the listener still hears the song before.
-    // Stands still by itself while paused or stalled, as the lag then grows as fast as the clock.
+    // A paused station goes on (see radiotedu-altbar.js). While stalled it stands still by itself, as the lag then grows as fast as the clock.
     const position = () => {
         const lag = listenerLag();
         if (!clock || lag === null) return null;
@@ -505,7 +617,10 @@
         return unsure ? null : live.clock;
     };
 
-    const formatTime = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+    const formatTime = (seconds) => {
+        const two = (n) => String(Math.floor(n)).padStart(2, '0');
+        return seconds < 3600 ? `${Math.floor(seconds / 60)}:${two(seconds % 60)}` : `${Math.floor(seconds / 3600)}:${two((seconds % 3600) / 60)}:${two(seconds % 60)}`;
+    };
 
     // ---- Rendering ----
 
@@ -534,28 +649,126 @@
         paint(first ? [glow('.48', first), glow('.42', second), glow('.38', first, 18), glow('.48', second, -12)] : own);
     };
 
-    const renderBar = () => {
-        setStationColors(bar.stationId);
-        paintBackdrop();
-        el.title.textContent = bar.title;
-        el.artist.textContent = bar.subtitle;
-        const src = bar.artwork;
-        if (el.art.dataset.src === src) return;
+    const isStill = () => !el.np.classList.contains('is-settled') || reducedMotion.matches; // closed, sliding or asked to be calm: change at once
+
+    // The new cover comes up through the old one. Nothing happens before it has arrived, so there is never an empty frame.
+    const swapCover = (src) => {
         el.art.dataset.src = src;
-        el.art.hidden = !src;
-        if (!src) return;
-        el.art.src = src;
+        const show = (next) => {
+            if (el.art.dataset.src !== src) return; // yet another song by now
+            const box = el.art.parentNode;
+            if (!isStill() && !el.art.hidden && el.art.getAttribute('src')) {
+                const old = el.art.cloneNode();
+                old.className = 'old';
+                old.removeAttribute('data-src');
+                box.querySelectorAll('.old').forEach((node, i, all) => { if (i < all.length - 1) node.remove(); }); // skipping quickly must not pile them up
+                box.append(old);
+                const go = () => { old.animate({ opacity: [1, 0] }, { duration: 800, easing: 'ease', fill: 'forwards' }).onfinish = () => old.remove(); };
+                el.art.hidden = !next;
+                if (next) { el.art.src = next; el.art.decode().then(go, go); } else go();
+                return;
+            }
+            el.art.hidden = !next;
+            if (next) el.art.src = next;
+        };
+        if (!src) { show(''); return; }
         const large = largeArtwork(src);
-        if (large !== src) {
+        const upgrade = () => {
+            if (large === src) return;
             const preload = new Image();
             preload.onload = () => settled.then(() => { if (el.art.dataset.src === src) el.art.src = large; });
             preload.src = large;
-        }
+        };
+        if (isStill()) { show(src); upgrade(); return; }
+        const first = new Image();
+        first.onload = first.onerror = () => { show(src); upgrade(); };
+        first.src = src;
     };
 
+    let wordsTimer = null;
+    let nextWords = ''; // already fading towards these: the bar reports several times a second, and starting over each time would never get there
+    const setWords = (title, artist) => {
+        const key = `${title}\n${artist}`;
+        if (nextWords === key && !isStill()) return;
+        clearTimeout(wordsTimer);
+        nextWords = '';
+        const { words } = el;
+        const write = () => {
+            nextWords = '';
+            const before = el.art.getBoundingClientRect().top;
+            el.title.textContent = title;
+            el.artist.textContent = artist;
+            words.classList.remove('is-out');
+            // A title of two lines pushes the cover up: let it glide there.
+            el.sheet.getAnimations().forEach((animation) => animation.cancel());
+            const jump = before - el.art.getBoundingClientRect().top;
+            if (!isStill() && Math.abs(jump) > 0.5) el.sheet.animate([{ transform: `translateY(${jump}px)` }, { transform: 'none' }], { duration: 500, easing: 'cubic-bezier(.32, .72, 0, 1)' });
+        };
+        if (el.title.textContent === title && el.artist.textContent === artist) { words.classList.remove('is-out'); return; }
+        if (isStill()) { write(); return; }
+        words.classList.add('is-out');
+        nextWords = key;
+        wordsTimer = setTimeout(write, FADE_MS);
+    };
+
+    const renderBar = () => {
+        el.np.classList.toggle('is-podcast', bar.kind === 'podcast');
+        el.seek.hidden = bar.kind !== 'podcast';
+        nameButtons();
+        markCurrent();
+        setStationColors(bar.stationId);
+        paintBackdrop();
+        setWords(bar.title, bar.subtitle);
+        if (el.art.dataset.src !== bar.artwork) swapCover(bar.artwork);
+    };
+
+    // The altbar's time line makes way for the one in here. Not a CSS transition either (see slideBar).
+    const fadeLine = (away) => {
+        const line = document.querySelector('.rt-ab-progress');
+        const from = line && getComputedStyle(line).opacity;
+        document.documentElement.classList.toggle('rt-np-on', away);
+        if (!line || reducedMotion.matches) return;
+        line.getAnimations().forEach((animation) => animation.cancel());
+        line.animate({ opacity: [from, away ? 0 : 1] }, { duration: 500, easing: 'ease' });
+    };
+
+    // The lyrics side: open while there is, or may be, something to read; without lyrics it closes and the cover has the screen.
+    let shut = false;
+    let kept = 50; // where the listener had the line before it closed
+    let shiftTimer = null;
+    const shutLyrics = (next) => {
+        if (shut === next) return 0;
+        shut = next;
+        el.np.classList.toggle('is-cover-only', shut);
+        const moving = !isStill();
+        clearTimeout(shiftTimer);
+        el.np.classList.toggle('is-shifting', moving);
+        if (moving) shiftTimer = setTimeout(() => el.np.classList.remove('is-shifting'), SPLIT_MS + 50);
+        if (shut) kept = split;
+        setSplit(shut ? 100 : kept);
+        return moving ? SPLIT_MS : 0;
+    };
+
+    // Old lines fade out, new ones fade in. When the side has to open first, they wait for that: lines re-wrapping on the way are no sight.
+    let fadeTimer = null;
+    let idleSince = 0; // no song known: waits a little for one, then the side closes too
     const renderLyrics = () => {
+        clearTimeout(fadeTimer);
+        const { status } = song;
+        let wait = 0;
+        if (status === 'idle') idleSince ||= performance.now(); else if (status !== 'loading') idleSince = 0;
+        if (status === 'none' || (idleSince && performance.now() - idleSince > 7000)) shutLyrics(true);
+        else if (status === 'ready' && lyricsAllowed) wait = shutLyrics(false);
+        const draw = () => { drawLyrics(); el.lyricsView.classList.remove('is-out'); };
+        if (isStill()) { draw(); return; }
+        el.lyricsView.classList.add('is-out');
+        fadeTimer = setTimeout(draw, Math.max(wait, FADE_MS));
+    };
+
+    const drawLyrics = () => {
         const l = L();
         const ready = song.status === 'ready';
+        drawn = song;
         el.scroller.hidden = !ready;
         el.empty.hidden = ready;
         el.resync.hidden = !(ready && song.synced);
@@ -567,12 +780,13 @@
             const { status } = song;
             const failed = status === 'error';
             el.empty.dataset.status = status;
-            el.state.innerHTML = { none: ICONS.noLyrics, error: ICONS.offline }[status] || ICONS.lyrics;
-            el.stateText.textContent = { loading: l.loading, none: l.none, error: l.error, idle: l.noTrack }[status];
-            el.action.hidden = status === 'loading' || status === 'idle';
-            el.action.innerHTML = failed ? ICONS.retry : ICONS.cover;
-            el.action.title = failed ? l.retry : l.toCover;
-            el.action.setAttribute('aria-label', el.action.title);
+            el.state.innerHTML = status === 'none' ? '' : failed ? ICONS.offline : ICONS.lyrics;
+            el.stateText.textContent = { loading: l.loading, error: l.error, idle: l.noTrack }[status] || '';
+            el.action.hidden = !failed;
+            if (!failed) return;
+            el.action.innerHTML = ICONS.retry;
+            el.action.title = l.retry;
+            el.action.setAttribute('aria-label', l.retry);
             return;
         }
         const lines = song.lines.map((line, index) => {
@@ -591,7 +805,7 @@
         el.scroller.classList.toggle('is-synced', song.synced);
         el.scroller.replaceChildren(...lines, source);
         el.scroller.scrollTop = 0;
-        tick();
+        tick(true);
     };
 
     const scrollToLine = (index, smooth) => {
@@ -601,21 +815,36 @@
         el.scroller.scrollTo({ top, behavior: smooth && !reducedMotion.matches ? 'smooth' : 'instant' });
     };
 
+    // The line below the song. A station often cannot tell when the song began (see usableClock): then the line stays empty
+    // and says "Live" with the song's length, as a gap in its place looks broken and a made-up time would be wrong.
+    const showTime = (pos, known) => {
+        let now = song.duration && (known || pos < 0) && pos !== null ? Math.min(Math.max(0, pos), song.duration) : null; // below zero: the song before is still being heard
+        let total = song.duration;
+        if (now === null && song.status !== 'loading') { // stations without lyrics have no clock here, but the bar's
+            const own = window.RadioTEDUSong?.getTime({ kind: bar.kind, stationId: bar.stationId, title: bar.title, stationName: tuned.titles[0] });
+            total ||= own?.total || 0;
+            if (total && own?.now != null) now = Math.min(own.now, total);
+        }
+        const wasLive = el.time.classList.contains('is-live');
+        const live = now === null && bar.kind === 'station' && (song.status !== 'loading' || wasLive);
+        el.time.classList.toggle('is-live', live);
+        el.time.classList.toggle('is-off', now === null && !live);
+        if (now === null && !live) return;
+        const texts = [live ? L().live : formatTime(now), total ? formatTime(total) : ''];
+        [el.now, el.total].forEach((node, i) => { if (node.textContent !== texts[i]) node.textContent = texts[i]; });
+        el.fill.style.transform = `scaleX(${live ? 0 : now / total})`;
+    };
+
     function tick(jump = false) {
-        el.np.classList.toggle('is-live', isPlaying());
+        showPlaying();
+        if (bar.kind === 'podcast') { el.time.classList.remove('is-live'); showPodcast(); return; }
         const pos = position();
         // Past the end by a margin means the clock belongs to something else (jingle, wrong start): stop pretending.
         const known = pos !== null && pos >= 0 && (!song.duration || pos < song.duration + 15);
 
-        el.time.hidden = !(known && song.duration);
-        if (!el.time.hidden) {
-            const shown = Math.min(pos, song.duration);
-            el.now.textContent = formatTime(shown);
-            el.total.textContent = formatTime(song.duration);
-            el.fill.style.transform = `scaleX(${shown / song.duration})`;
-        }
+        showTime(pos, known);
 
-        if (view === 'cover' || song.status !== 'ready' || !song.synced) return;
+        if (view === 'cover' || song.status !== 'ready' || !song.synced || drawn !== song) return;
         let index = -1;
         if (known) while (index + 1 < song.lines.length && song.lines[index + 1].time <= pos + 0.2) index += 1;
         el.resync.classList.toggle('is-away', !following && index >= 0);
@@ -635,6 +864,8 @@
     // five seconds, and not at all in a background tab. So close to the expected end we ask more often; the answer itself is not needed.
     // Only for listeners who have used the lyrics before, and never for stations without lyrics.
     const WATCH_MS = 2500;
+    const STALE_MS = 60000;
+    const stuck = new Set(); // stations whose quick answer does not get renewed
     const usesLyrics = () => { try { return localStorage.getItem('rt_np_lyrics') === '1'; } catch { return isOpen; } };
     let endsAt = null;      // performance.now() at which the broadcast should reach the next song
     let titleSince = performance.now();
@@ -659,15 +890,24 @@
     };
     const watch = () => {
         const now = readBar();
-        if (now.kind !== 'station' || !now.stationId || !canHaveLyrics(now) || !isPlaying() || !usesLyrics()) return;
+        if (now.kind !== 'station' || !now.stationId || !canHaveLyrics(now) || !(isPlaying() || isOpen) || !usesLyrics()) return;
         const time = performance.now();
         if (noteTitle(now.title) && !isOpen && now.title !== tuned.titles[0]) scout(now);
         watchCount += 1;
         const age = (time - titleSince) / 1000;
-        const soon = endsAt ? time > endsAt - 12000 && time < endsAt + 30000 : age < 25 || (age > 150 && age < 420); // just after a change it may be a jingle, with the song still to come
+        const soon = endsAt ? time > endsAt - 25000 && time < endsAt + 30000 : age < 25 || (age > 150 && age < 420); // just after a change it may be a jingle, with the song still to come
         if (!soon && !(document.hidden && watchCount % 2 === 0)) return;
+        if (time < quietUntil || (stuck.has(now.stationId) && watchCount % 2)) return; // the theme's own answer is renewed every five seconds only
         const base = restBase();
-        if (base.origin === location.origin) getJson(new URL(`stations/${encodeURIComponent(now.stationId)}/live?clock=1`, base), new AbortController().signal, 8000).catch(() => {});
+        if (base.origin !== location.origin) return;
+        const ask = async (kind) => {
+            const { ok, date, body } = await getJson(new URL(`stations/${encodeURIComponent(now.stationId)}/live?${kind}=1`, base), new AbortController().signal, 8000);
+            const seen = Date.parse((body && 'data' in body ? body.data : body)?.checked_at);
+            return ok && !(date - seen > STALE_MS);
+        };
+        // "clock" is the lighter question with the fresher answer, but on the site its cached answer has been seen stuck for months: then nobody
+        // looks for the next song at all. An old answer sends us to the theme's own question from then on.
+        (stuck.has(now.stationId) ? ask('player') : ask('clock').then((fresh) => { if (!fresh) { stuck.add(now.stationId); return ask('player'); } return true; })).catch(() => {});
     };
     setInterval(watch, WATCH_MS);
 
@@ -707,7 +947,7 @@
                 if (!clock && ownClock?.key === key) clock = ownClock.clock;
                 const result = await findLyrics(track, live?.track ? live.artist : subtitle, request.signal);
                 if (live?.track) { noteTitle(title); expectEnd(live, result); }
-                next = result ? { status: 'ready', ...result } : { status: 'none' };
+                next = { ...result, status: result?.lines.length ? 'ready' : 'none' };
             }
         } catch {
             next = { status: 'error' };
@@ -781,7 +1021,7 @@
     let blankSince = 0;
     const update = () => {
         const now = readBar();
-        const blank = now.stationId === bar.stationId && now.title !== bar.title && now.title === tuned.titles[0] && song.status === 'ready';
+        const blank = now.stationId === bar.stationId && now.title !== bar.title && now.title === tuned.titles[0] && (song.status === 'ready' || song.status === 'none');
         if (!blank) blankSince = 0;
         else if (!blankSince) { blankSince = performance.now(); setTimeout(() => { if (isOpen) update(); }, HOLD_MS + 100); return; }
         else if (performance.now() - blankSince < HOLD_MS) return;
@@ -790,8 +1030,7 @@
         const allowed = canHaveLyrics(bar);
         if (allowed !== lyricsAllowed) {
             lyricsAllowed = allowed;
-            el.np.classList.toggle('is-cover-only', !allowed);
-            setView(allowed ? 'split' : 'cover');
+            if (!allowed) shutLyrics(true); // opening it again is for the lyrics themselves to do
         }
         const key = [bar.kind, bar.stationId, bar.title, bar.subtitle].join('\n');
         if (key === songKey) return;
@@ -809,6 +1048,7 @@
 
     // ---- Open / close / switch ----
 
+    const middle = () => (stacked.matches ? 57 : 50); // on phones the cover, with its song below it, needs a little more than half
     const setSplit = (value) => {
         split = Math.min(100, Math.max(0, value));
         const before = view;
@@ -819,20 +1059,15 @@
         el.divider.setAttribute('aria-orientation', stacked.matches ? 'horizontal' : 'vertical');
         if (before === 'cover' && view !== 'cover') { following = true; tick(true); }
     };
-    const setView = (next) => setSplit({ cover: 100, split: 50, lyrics: 0 }[next]);
+    const setView = (next) => setSplit({ cover: 100, split: middle(), lyrics: 0 }[next]);
 
-    // How far the cover moves and grows when the bar slides away, worked out beforehand.
-    const fitCover = () => {
-        const barHeight = player.offsetHeight;
-        const { offsetWidth: width, offsetHeight: height } = el.sheet;
-        const art = el.art.offsetWidth;
-        if (!art) return;
-        const fixed = stacked.matches && view !== 'cover'; // the line below the cover stays where it is
-        const grow = fixed ? 1 : Math.max(1, Math.min((height + barHeight) / height, (el.cover.offsetWidth - 80) / width, 640 / art));
-        el.sheet.style.setProperty('--grow', grow.toFixed(4));
-        el.sheet.style.setProperty('--drop', `${fixed ? 0 : barHeight / 2}px`);
-    };
-    const measureBar = () => { host.style.setProperty('--bar', `${player.offsetHeight}px`); fitCover(); };
+    const hasMouse = matchMedia('(hover: hover) and (pointer: fine)');
+    // Buttons below the cover, or the bar that comes with the mouse: the listener's choice, remembered. Without a mouse it is always the buttons.
+    let likesBar = false;
+    try { likesBar = localStorage.getItem('rt_np_bar') === '1'; } catch { /* storage may be off */ }
+    const withBar = () => !deck || (likesBar && hasMouse.matches);
+    const barHeight = () => (withBar() ? player.offsetHeight : 0); // what it takes away from the view
+    const measureBar = () => host.style.setProperty('--bar', `${barHeight()}px`);
     const covered = () => document.querySelectorAll('.rt-header, .rt-nav, main, .rt-footer');
 
     const relabel = () => {
@@ -843,8 +1078,11 @@
         const name = (node, text) => { if (node) { node.setAttribute('aria-label', text); node.title = text; } };
         name(el.close, l.close);
         name(el.resync, l.sync);
+        el.hint.textContent = l.hint;
+        name(el.choice, withBar() ? l.useDeck : l.useBar);
         name(el.full, document.fullscreenElement ? l.exitFullscreen : l.fullscreen);
         name(launcher, isOpen ? l.close : l.open);
+        nameButtons();
     };
 
     const lockPage = () => {
@@ -862,9 +1100,19 @@
         covered().forEach((node) => { node.inert = false; });
     };
 
-    // ---- The bar slides away while the mouse rests ----
+    // Not a CSS transition: the site's theme switch turns those off across the page at times.
+    let barSlide = null;
+    let barAway = false;
+    const slideBar = (away) => {
+        player.inert = away && !withBar(); // a bar that comes back by itself can also be reached with the Tab key
+        if (away === barAway) return;
+        barAway = away;
+        const from = getComputedStyle(player).transform;
+        barSlide?.cancel();
+        document.documentElement.classList.toggle('rt-np-bar-away', away);
+        if (!reducedMotion.matches) barSlide = player.animate([{ transform: from }, { transform: getComputedStyle(player).transform }], { duration: CLOSE_MS, easing: 'cubic-bezier(.32, .72, 0, 1)' });
+    };
 
-    const hasMouse = matchMedia('(hover: hover) and (pointer: fine)');
     let idleTimer = null;
     let mouseAt = '';
     const barInUse = () => drag || player.matches(':focus-within:has(:focus-visible)')
@@ -872,18 +1120,15 @@
     const hideBar = () => {
         if (!isOpen || !hasMouse.matches) return;
         if (barInUse()) { idleTimer = setTimeout(hideBar, IDLE_MS); return; }
-        document.documentElement.classList.add('rt-np-bar-away');
-        el.np.classList.add('is-bar-away');
+        slideBar(true);
     };
     const showBar = () => {
         clearTimeout(idleTimer);
-        document.documentElement.classList.remove('rt-np-bar-away');
-        if (!isOpen) return; // closing: the view keeps its size until it is gone
-        el.np.classList.remove('is-bar-away');
-        idleTimer = setTimeout(hideBar, IDLE_MS);
+        slideBar(isOpen && !withBar());
+        if (isOpen && withBar()) idleTimer = setTimeout(hideBar, IDLE_MS);
     };
     const wake = (event) => {
-        if (!isOpen) return;
+        if (!isOpen || !withBar()) return;
         if (event.type === 'pointermove') {
             // Browsers also report a "move" when something slides under a mouse that is standing still.
             const at = `${event.screenX},${event.screenY}`;
@@ -894,7 +1139,51 @@
     };
     ['pointermove', 'pointerdown', 'wheel', 'keydown', 'focusin'].forEach((type) => addEventListener(type, wake, { capture: true, passive: true }));
 
-    hasMouse.addEventListener('change', () => { if (isOpen) showBar(); }); // a tablet taken off its keyboard gets the bar back
+    const applyChoice = () => {
+        el.np.classList.toggle('with-bar', withBar());
+        el.choice.hidden = !deck || !hasMouse.matches;
+        if (el.choice.hidden) hideHint();
+        el.choice.innerHTML = withBar() ? ICONS.toDeck : ICONS.toBar;
+        openList(false);
+        showVolume(false);
+        measureBar();
+        if (isOpen) showBar();
+        relabel();
+    };
+    // The bubble that points the switch out: on the first few openings, and never again once the listener has switched.
+    const HINT_TIMES = 3, HINT_AFTER_MS = 1500, HINT_MS = 7000;
+    let hintTimer = null;
+    const hideHint = () => { clearTimeout(hintTimer); el.hint.classList.remove('is-on'); };
+    const showHint = () => {
+        clearTimeout(hintTimer);
+        if (el.choice.hidden) return;
+        let shown = HINT_TIMES; // where nothing can be remembered it would come up every time: better not at all
+        try { if (localStorage.getItem('rt_np_bar') === null) shown = Number(localStorage.getItem('rt_np_hint')) || 0; } catch { /* storage may be off */ }
+        if (shown >= HINT_TIMES) return;
+        hintTimer = setTimeout(() => {
+            try { localStorage.setItem('rt_np_hint', String(shown + 1)); } catch { return; }
+            el.hint.classList.add('is-on');
+            hintTimer = setTimeout(hideHint, HINT_MS);
+        }, HINT_AFTER_MS);
+    };
+
+    // The cover and the words glide to their new places; the buttons fade in.
+    const choose = () => {
+        hideHint();
+        likesBar = !likesBar;
+        try { localStorage.setItem('rt_np_bar', likesBar ? '1' : '0'); } catch { /* storage may be off */ }
+        const parts = [$('.art'), $('.words')];
+        const before = parts.map((node) => node.getBoundingClientRect());
+        applyChoice();
+        if (reducedMotion.matches || !before[0].width) return;
+        parts.forEach((node, i) => {
+            const now = node.getBoundingClientRect();
+            const size = i ? '' : ` scale(${before[i].width / now.width})`;
+            node.animate([{ transformOrigin: '0 0', transform: `translate(${before[i].left - now.left}px, ${before[i].top - now.top}px)${size}` }, { transformOrigin: '0 0', transform: 'none' }], { duration: CLOSE_MS, easing: 'cubic-bezier(.32, .72, 0, 1)' });
+        });
+        if (!withBar()) el.deck.animate({ opacity: [0, 1] }, { duration: CLOSE_MS, easing: 'ease' });
+    };
+    hasMouse.addEventListener('change', applyChoice); // a tablet put on or taken off its keyboard
 
     const afterSlide = (ms, done) => {
         clearTimeout(slideTimer);
@@ -932,6 +1221,15 @@
         songKey = null; // the clock may have gone stale while closed
         song.status = 'idle';
         lyricsAllowed = null;
+        setSplit(middle());
+        kept = split;
+        shut = null; // open halfway, unless this very song is known to have no lyrics
+        const now = readBar();
+        shutLyrics(!canHaveLyrics(now) || found.get(`${now.subtitle}\n${now.title}`)?.lines.length === 0);
+        fadeLine(true);
+        showBar();
+        if (deck) showLevel();
+        showHint();
         update();
         launcher.setAttribute('aria-expanded', 'true');
         launcher.innerHTML = ICONS.down;
@@ -940,19 +1238,22 @@
         el.np.classList.add('is-open');
         timer = setInterval(tick, 200);
         el.close.focus({ preventScroll: true });
-        showBar();
         addStep();
     };
 
     const close = () => {
         if (!isOpen) return;
         isOpen = false;
+        fadeLine(false);
+        hideHint();
+        showBar();
+        openList(false);
+        showVolume(false);
         clearInterval(timer);
         observer.disconnect();
         clearTimeout(retryTimer);
         songRequest?.abort();
         endDrag();
-        showBar();
         dropStep();
         launcher.setAttribute('aria-expanded', 'false');
         launcher.innerHTML = ICONS.up;
@@ -960,11 +1261,172 @@
         el.np.classList.remove('is-open', 'is-settled');
         afterSlide(CLOSE_MS, () => {
             unlockPage();
-            el.np.classList.remove('is-bar-away');
             if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
             returnFocus?.focus?.({ preventScroll: true });
         });
     };
+
+    // ---- The bar's buttons, below the cover ----
+
+    function showPlaying() {
+        const playing = isPlaying();
+        el.np.classList.toggle('is-live', playing);
+        el.np.classList.toggle('is-waiting', player.classList.contains('is-buffering'));
+        const text = playing ? L().pause : L().play;
+        if (el.play.title !== text) [el.play, el.quick].forEach((button) => { button.title = text; button.setAttribute('aria-label', text); });
+    }
+    function nameButtons() {
+        if (!deck) return;
+        const l = L();
+        const say = (selector, text) => { const node = $(selector); node.title = text; node.setAttribute('aria-label', text); };
+        say('.prev', pick('.rt-ab-prev')?.title || l.prev); // with the station's name
+        say('.next', pick('.rt-ab-next')?.title || l.next);
+        say('.back', l.back);
+        say('.ahead', l.ahead);
+        say('.list-key', l.stations);
+        el.list.querySelector('h2').textContent = l.stations;
+        el.seek.setAttribute('aria-label', l.seek);
+        el.level.setAttribute('aria-label', l.volume);
+        showLevel();
+        showPlaying();
+    }
+    const toggle = () => { pick('[data-rt-player-toggle]').click(); showPlaying(); };
+    [el.play, el.quick].forEach((button) => button.addEventListener('click', toggle));
+    [['.prev', -1], ['.next', 1]].forEach(([selector, step]) => $(selector).addEventListener('click', async () => { if (!await deck.change(step)) openList(true); }));
+    [['.back', 0], ['.ahead', 1]].forEach(([selector, index]) => $(selector).addEventListener('click', () => { player.querySelectorAll('[data-rt-skip]')[index]?.click(); tick(true); }));
+    ['play', 'playing', 'pause', 'waiting', 'error'].forEach((type) => audio?.addEventListener(type, () => { if (isOpen) setTimeout(showPlaying); })); // after the bar has heard of it
+
+    // A podcast can be wound: the line gets the bar's handle, and the elapsed time shows the minute under the mouse.
+    let pointed = null;
+    function showPodcast() {
+        const total = Number.isFinite(audio?.duration) ? audio.duration : 0;
+        el.time.classList.toggle('is-off', !total);
+        const at = total ? audio.currentTime / total : 0;
+        el.seek.value = String(at * 100);
+        el.fill.style.transform = `scaleX(${at})`;
+        el.now.textContent = formatTime(pointed === null ? audio?.currentTime || 0 : pointed * total);
+        el.total.textContent = formatTime(total);
+        el.seek.setAttribute('aria-valuetext', `${formatTime(audio?.currentTime || 0)} / ${formatTime(total)}`);
+    }
+    el.seek.addEventListener('input', () => {
+        if (Number.isFinite(audio.duration)) audio.currentTime = (Number(el.seek.value) / 100) * audio.duration;
+        showPodcast();
+    });
+    el.seek.addEventListener('pointermove', (event) => {
+        if (event.pointerType === 'touch') return;
+        const box = el.seek.getBoundingClientRect();
+        pointed = Math.min(1, Math.max(0, (event.clientX - box.left - 3.5) / (box.width - 7))); // the handle is 7px wide
+        showPodcast();
+    });
+    el.seek.addEventListener('pointerleave', () => { pointed = null; if (bar.kind === 'podcast') showPodcast(); });
+
+    // Volume, as in the bar: a click mutes, resting the mouse on it brings up the slider, a finger's first tap does too.
+    const LINGER_MS = 220;
+    const settable = (() => { const probe = new Audio(); probe.volume = 0.5; return probe.volume === 0.5; })(); // iPhones leave the volume to their own keys
+    let holding = false;
+    let closing = null;
+    let touched = false;
+    function showVolume(open) {
+        clearTimeout(closing);
+        if (open && !settable) return;
+        el.vol.classList.toggle('is-open', open);
+        el.volKey.setAttribute('aria-expanded', String(open));
+    }
+    const leaveVolume = () => { clearTimeout(closing); if (!holding) closing = setTimeout(showVolume, LINGER_MS, false); };
+    function showLevel() {
+        const level = !audio || audio.muted ? 0 : audio.volume;
+        if (!holding) el.level.value = String(level);
+        el.volFill.style.transform = `scaleX(${level})`;
+        el.volText.textContent = `${Math.round(level * 100)}%`;
+        el.vol.dataset.level = level === 0 ? 'off' : level < 0.5 ? 'low' : 'high';
+        el.volKey.setAttribute('aria-label', level === 0 ? L().unmute : L().mute);
+    }
+    audio?.addEventListener('volumechange', showLevel);
+    el.level.addEventListener('input', () => deck.setVolume(Number(el.level.value)));
+    const nudge = (step) => deck.setVolume((audio.muted ? 0 : audio.volume) + step);
+    el.volKey.addEventListener('pointerdown', (event) => { touched = event.pointerType === 'touch'; });
+    el.volKey.addEventListener('click', () => { if (touched && settable && !el.vol.classList.contains('is-open')) showVolume(true); else deck.toggleMute(); });
+    el.volKey.addEventListener('keydown', (event) => {
+        const step = { ArrowUp: 0.05, ArrowRight: 0.05, ArrowDown: -0.05, ArrowLeft: -0.05 }[event.key];
+        if (step) { nudge(step); event.preventDefault(); }
+    });
+    el.vol.addEventListener('pointerenter', (event) => { if (event.pointerType !== 'touch' && el.list.hidden) showVolume(true); });
+    el.vol.addEventListener('pointerleave', (event) => { if (event.pointerType !== 'touch') leaveVolume(); });
+    el.vol.addEventListener('focusin', (event) => { if (event.target.matches(':focus-visible')) showVolume(true); });
+    el.vol.addEventListener('focusout', (event) => { if (!el.vol.contains(event.relatedTarget) && !el.vol.matches(':hover')) leaveVolume(); });
+    el.vol.addEventListener('wheel', (event) => { event.preventDefault(); if (event.deltaY) nudge(event.deltaY < 0 ? 0.05 : -0.05); }, { passive: false });
+    el.level.addEventListener('pointerdown', () => { holding = true; });
+    ['pointerup', 'pointercancel'].forEach((type) => addEventListener(type, () => {
+        if (!holding) return;
+        holding = false;
+        if (!el.vol.matches(':hover')) leaveVolume();
+    }));
+
+    // Stations: the bar's list in the same colours. A playing row is a little darker where white text needs it.
+    const ROW_COLORS = { 'radiotedu-jazz': '#ad5d00', 'radiotedu-lofi': '#1b6be0', 'radiotedu-maincharacter': '#d02f3f' };
+    function markCurrent() {
+        el.rows.querySelectorAll('button').forEach((row) => row.setAttribute('aria-current', String(row.dataset.station === deck?.currentId())));
+    }
+    const drawList = (items) => {
+        if (el.rows.children.length !== items.length) {
+            el.rows.replaceChildren(...items.map((item) => {
+                const entry = document.createElement('li');
+                entry.innerHTML = '<button type="button"><img alt="" width="44" height="44" loading="lazy" referrerpolicy="no-referrer"><span></span></button>';
+                const row = entry.firstChild;
+                const own = STATION_COLORS[item.id]?.[4];
+                row.dataset.station = item.id;
+                row.querySelector('span').textContent = item.title;
+                row.querySelector('img').src = item.artwork;
+                if (own) {
+                    row.style.setProperty('--stripe', own);
+                    row.style.setProperty('--row', ROW_COLORS[item.id] || own);
+                    if (item.id === 'radiotedu-spark') row.style.setProperty('--on-row', '#111113'); // lime
+                }
+                row.addEventListener('click', () => { openList(false, true); if (item.id !== deck.currentId() || !isPlaying()) deck.play(item); });
+                return entry;
+            }));
+        }
+        markCurrent();
+    };
+    async function openList(open, restoreFocus = false) {
+        if (!open && el.list.hidden) return;
+        el.list.hidden = !open;
+        el.listKey.setAttribute('aria-expanded', String(open));
+        if (!open) { if (restoreFocus) el.listKey.focus({ preventScroll: true }); return; }
+        showVolume(false);
+        el.note.hidden = el.rows.children.length > 0;
+        el.note.textContent = L().loadingStations;
+        const items = await deck.stations();
+        drawList(items);
+        el.note.hidden = items.length > 0;
+        el.note.textContent = L().noStations;
+        const row = el.rows.querySelector('[aria-current="true"]');
+        if (row) el.rows.scrollTop += row.getBoundingClientRect().top - el.rows.getBoundingClientRect().top - row.offsetHeight; // with its neighbours
+    }
+    el.listKey.addEventListener('click', () => openList(el.list.hidden));
+    el.stations.addEventListener('keydown', (event) => {
+        const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+        if (!step || el.list.hidden) return;
+        const items = [...el.rows.querySelectorAll('button')];
+        const at = items.indexOf(root.activeElement);
+        (at < 0 ? items.find((row) => row.getAttribute('aria-current') === 'true') || items[0] : items[(at + step + items.length) % items.length])?.focus();
+        event.preventDefault();
+    });
+    el.stations.addEventListener('focusout', (event) => { if (event.relatedTarget && !el.stations.contains(event.relatedTarget)) openList(false); });
+    // One Escape closes what is open here, the next one the view.
+    el.np.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape' || (el.list.hidden && !el.vol.classList.contains('is-open'))) return;
+        openList(false, true);
+        showVolume(false);
+        event.preventDefault();
+    });
+    addEventListener('pointerdown', (event) => {
+        if (!isOpen) return;
+        const path = event.composedPath();
+        if (!path.includes(el.stations)) openList(false);
+        if (!path.includes(el.vol)) showVolume(false);
+    }, true);
+    if (!deck) { el.deck.remove(); el.quick.remove(); } // the bar is still there
 
     // ---- Events ----
 
@@ -981,7 +1443,7 @@
         const phone = innerWidth <= 820;
         const onLyrics = target.closest('[data-rt-player-lyrics-toggle]');
         const onSong = target.closest('.rt-player__art') || (phone && target.closest('.rt-player__identity, [data-rt-player-expand]'));
-        if (onLyrics && isOpen) { if (lyricsAllowed) setView(view === 'lyrics' ? 'split' : 'lyrics'); }
+        if (onLyrics && isOpen) { if (!shut) setView(view === 'lyrics' ? 'split' : 'lyrics'); }
         else if (onSong) { if (isOpen) close(); else open(); }
         else return;
         event.preventDefault();
@@ -997,7 +1459,7 @@
     el.divider.addEventListener('pointerdown', (event) => {
         if (event.button !== 0) return;
         const box = el.views.getBoundingClientRect();
-        const size = stacked.matches ? box.height - player.offsetHeight : box.width;
+        const size = stacked.matches ? box.height : box.width;
         drag = { from: split, start: along(event), size, moved: false };
         el.divider.setPointerCapture(event.pointerId);
     });
@@ -1017,13 +1479,13 @@
         const { from, moved } = drag;
         drag = null;
         el.np.classList.remove('is-dragging');
-        if (!moved) { setSplit(50); return; } // a plain click brings the line back to the middle
+        if (!moved) { setSplit(middle()); return; } // a plain click brings the line back to the middle
         // Pulled out of an edge: open up even if the pull was short.
         if (from === 0 && split > 6 && split < EDGE) setSplit(EDGE + 8);
         else if (from === 100 && split < 94 && split > 100 - EDGE) setSplit(100 - EDGE - 8);
         else if (split < EDGE) setSplit(0);
         else if (split > 100 - EDGE) setSplit(100);
-        else if (Math.abs(split - 50) < 3) setSplit(50);
+        else if (Math.abs(split - middle()) < 3) setSplit(middle());
     };
     el.divider.addEventListener('pointermove', moveDrag);
     el.divider.addEventListener('pointerup', (event) => { moveDrag(event); endDrag(); }); // a quick flick can end without a last move event
@@ -1035,18 +1497,19 @@
             setSplit(next < EDGE ? (step < 0 ? 0 : 30) : next > 100 - EDGE ? (step > 0 ? 100 : 70) : next);
         } else if (event.key === 'Home') setSplit(0);
         else if (event.key === 'End') setSplit(100);
-        else if (event.key === 'Enter') setSplit(50);
+        else if (event.key === 'Enter') setSplit(middle());
         else return;
         event.preventDefault();
     });
-    stacked.addEventListener('change', () => setSplit(split));
-    const coverObserver = new ResizeObserver(() => { if (isOpen) fitCover(); });
-    coverObserver.observe(el.sheet);
-    coverObserver.observe(el.cover);
+    stacked.addEventListener('change', () => { // the phone was turned: a line in the middle stays in the middle
+        const before = stacked.matches ? 50 : 57;
+        if (kept === before) kept = middle();
+        setSplit(split === before ? middle() : split);
+    });
     // Lines wrap differently as the space changes: keep the sung one in place.
     new ResizeObserver(() => { if (isOpen && following && activeLine >= 0) scrollToLine(activeLine, false); }).observe(el.scroller);
 
-    el.action.addEventListener('click', () => { if (song.status === 'error') { retries = 0; loadSong(); } else setView('cover'); });
+    el.action.addEventListener('click', () => { retries = 0; loadSong(); });
     addEventListener('online', () => { if (isOpen && (song.status === 'error' || song.status === 'loading')) { retries = 0; loadSong(); } });
 
     // A cover that cannot be loaded gives way to the station's picture, never to a broken-image mark.
@@ -1055,6 +1518,7 @@
         if (typeof spare === 'string' && spare && el.art.src !== spare) el.art.src = spare; else el.art.hidden = true;
     });
 
+    [el.choice, el.hint].forEach((button) => button.addEventListener('click', () => { if (button === el.hint) el.choice.focus({ preventScroll: true }); choose(); }));
     el.full.hidden = !document.fullscreenEnabled;
     el.full.addEventListener('click', () => {
         const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
@@ -1071,7 +1535,7 @@
     el.resync.addEventListener('click', syncLyrics);
     el.scroller.addEventListener('click', (event) => {
         const line = event.target.closest('.line');
-        if (!line || !song.synced || !isPlaying()) return;
+        if (!line || !song.synced || drawn !== song || !isPlaying()) return;
         const { time } = song.lines[Number(line.dataset.index)];
         const pos = position();
         if (pos !== null) offset += time - pos;
@@ -1089,7 +1553,7 @@
     let touchStart = null;
     el.np.addEventListener('touchstart', (event) => {
         const touch = event.touches[0];
-        touchStart = event.touches.length === 1 && !event.composedPath().some((node) => node === el.lyricsView || node === el.divider) ? { x: touch.clientX, y: touch.clientY } : null;
+        touchStart = event.touches.length === 1 && !event.composedPath().some((node) => node === el.lyricsView || node === el.divider || node === el.deck || node === el.seek) ? { x: touch.clientX, y: touch.clientY } : null;
     }, { passive: true });
     el.np.addEventListener('touchend', (event) => {
         if (!touchStart) return;
@@ -1114,5 +1578,5 @@
     setStationColors(bar.stationId);
     paintBackdrop();
     setView('split');
-    relabel();
+    applyChoice();
 })();

@@ -316,15 +316,15 @@
 
         .mp { --accent: #ed1c24; --on-accent: #fff; --glow1: transparent; --glow2: transparent; --drop: 10px; --soft: rgba(255, 255, 255, .74); --line: rgba(255, 255, 255, .16);
               position: relative; isolation: isolate; width: 100%; height: 100%; overflow: hidden; background: #111113;
-              display: grid; grid-template: minmax(0, 1fr) auto auto auto / minmax(0, 1fr) auto; grid-template-areas: "cover cover" "info links" "time time" "ctl ctl"; }
+              display: grid; grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr) auto; grid-template-areas: "cover cover" "info links" "time time"; }
 
         /* The cover's colours wander over the site's black, only while the radio plays. */
-        .mp-glow { position: absolute; z-index: -1; width: 130vmax; height: 130vmax; left: 50%; top: 50%; margin: -65vmax; pointer-events: none; transition: background-color 1.6s ease;
+        .mp-glow { position: absolute; z-index: -1; width: 130vmax; height: 130vmax; left: 50%; top: 50%; margin: -65vmax; pointer-events: none; opacity: 0; transition: background-color 1.6s ease, opacity .9s ease;
                    -webkit-mask-image: radial-gradient(closest-side, #000, rgba(0, 0, 0, .5) 45%, transparent); mask-image: radial-gradient(closest-side, #000, rgba(0, 0, 0, .5) 45%, transparent);
                    animation: mp-roam 26s ease-in-out infinite alternate; animation-play-state: paused; }
         .mp-glow1 { background-color: var(--glow1); --from: translate(-46vw, -40vh); --to: translate(-8vw, -58vh) scale(1.12); }
         .mp-glow2 { background-color: var(--glow2); --from: translate(48vw, 46vh); --to: translate(8vw, 30vh) scale(1.15); animation-duration: 34s; }
-        .is-playing .mp-glow { animation-play-state: running; }
+        .is-playing .mp-glow { animation-play-state: running; opacity: 1; } /* paused: the lights go out */
         @keyframes mp-roam { from { transform: var(--from); } to { transform: var(--to); } }
 
         /* Where to find the song: beside its name */
@@ -334,7 +334,7 @@
 
         /* Cover with the hard shadow in the station's colour */
         .mp-stage { grid-area: cover; min-height: 0; margin: 20px 20px 0; container-type: size; display: grid; place-items: center; }
-        .mp-cover { --size: min(100cqw - var(--drop), 100cqh - var(--drop)); width: var(--size); height: var(--size); margin: 0 var(--drop) var(--drop) 0;
+        .mp-cover { position: relative; --size: min(100cqw - var(--drop), 100cqh - var(--drop)); width: var(--size); height: var(--size); margin: 0 var(--drop) var(--drop) 0;
                     background: #1d1d20; box-shadow: var(--drop) var(--drop) 0 var(--accent); transition: box-shadow .5s; }
         .mp-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
         .mp-ph { width: 100%; height: 100%; display: grid; place-items: center; color: var(--accent); }
@@ -349,7 +349,7 @@
         .mp-artist { margin-top: 2px; font-size: 15px; line-height: 1.35; font-weight: 500; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
         /* Time: elapsed, line, length; what is not known makes way for a mark that this is live. */
-        .mp-time { grid-area: time; display: flex; align-items: center; gap: 10px; height: 20px; margin: 10px 20px 0; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, .86); }
+        .mp-time { grid-area: time; display: flex; align-items: center; gap: 10px; height: 20px; margin: 10px 20px 18px; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, .86); }
         .mp-track { flex: 1; min-width: 0; position: relative; height: 20px; display: flex; align-items: center; touch-action: none; }
         .mp-track::before { content: ""; position: absolute; inset: 8px 0; background: rgba(255, 255, 255, .26); }
         .mp-track[role="slider"] { cursor: pointer; }
@@ -360,8 +360,13 @@
         .is-playing .mp-air::before { animation: mp-blink 1.8s ease-in-out infinite; }
         @keyframes mp-blink { 50% { opacity: .3; } }
 
-        /* Controls: the altbar's middle, in the station's colour */
-        .mp-controls { grid-area: ctl; display: flex; align-items: center; justify-content: center; gap: 22px; padding: 14px 20px 24px; }
+        /* Controls: the altbar's middle, in the station's colour. They lie on the cover and show only while the mouse is on it (or the keyboard on them). */
+        .mp-cover::after { content: ""; position: absolute; inset: 0; background: rgba(17, 17, 19, .72); opacity: 0; transition: opacity .2s; }
+        .mp-controls { grid-area: cover; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 18px; margin: 20px 20px 0; padding: 0 var(--drop) var(--drop) 0;
+                       opacity: 0; transition: opacity .2s; pointer-events: none; }
+        .mp-controls button { pointer-events: auto; }
+        .mp:has(.mp-cover:hover, .mp-controls :is(:hover, :focus-visible)) .mp-controls,
+        .mp:has(.mp-cover:hover, .mp-controls :is(:hover, :focus-visible)) .mp-cover::after { opacity: 1; }
         .mp-nav { flex: none; width: 44px; height: 44px; display: grid; place-items: center; transition: background-color .18s; }
         .mp-nav:hover { background: rgba(255, 255, 255, .12); }
         .mp-nav svg { width: 24px; height: 24px; }
@@ -378,20 +383,17 @@
         .mp-menu a:is(:hover, :focus-visible) { background: rgba(255, 255, 255, .12); outline: none; }
         .mp-menu svg { width: 20px; height: 20px; flex-shrink: 0; }
 
-        /* From here down the window shrinks in Spotify's steps: first everything but cover, song and time goes and the buttons
-           wait on the cover for the mouse; below 140px two rows; below 110px a single one, whose buttons go as it gets narrower. */
+        /* From here down the window shrinks in Spotify's steps: first everything gets
+           smaller; below 140px two rows; below 110px a single one, whose buttons go as it gets narrower. */
         @media (max-height: 419.98px) {
-            .mp { --drop: 7px; grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr) auto; grid-template-areas: "cover cover" "info links" "time time"; }
+            .mp { --drop: 7px; }
             .mp-links { margin: 10px 12px 0 0; }
             .mp-stage { margin: 14px 16px 0; }
             .mp-info { padding: 10px 8px 0 16px; }
             .mp-title { font-size: 18px; }
             .mp-artist { font-size: 13px; }
             .mp-time { margin: 4px 16px 10px; }
-            .mp-cover { position: relative; }
-            .mp-cover::after { content: ""; position: absolute; inset: 0; background: rgba(17, 17, 19, .72); opacity: 0; transition: opacity .2s; }
-            .mp-controls { grid-area: cover; z-index: 1; gap: 8px; margin: 14px 16px 0; padding: 0 var(--drop) var(--drop) 0; opacity: 0; transition: opacity .2s; }
-            .mp:is(:hover, :has(:focus-visible)) .mp-controls, .mp:is(:hover, :has(:focus-visible)) .mp-cover::after { opacity: 1; }
+            .mp-controls { gap: 8px; margin: 14px 16px 0; }
             .mp-play { --d: 4px; width: 44px; height: 44px; }
             .mp-play svg { width: 24px; height: 24px; }
             .mp-nav { width: 38px; height: 38px; }
@@ -772,7 +774,7 @@
         opening = true;
         let win = null;
         try {
-            win = await window.documentPictureInPicture.requestWindow({ width: 360, height: 530, disallowReturnToOpener: true });
+            win = await window.documentPictureInPicture.requestWindow({ width: 360, height: 452, disallowReturnToOpener: true });
             pip = { win };
             buildWindow(win);
             setLaunchersPressed(true);

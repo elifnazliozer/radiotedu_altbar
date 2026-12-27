@@ -1,6 +1,6 @@
 /*!
  * RadioTEDU Altbar: what the bar, the now playing view and the mini player all need to know about the song.
- * The colours of its cover, how long it is and where it is. Shows nothing itself. No dependencies.
+ * The colours of its cover, how long it is, where it is, and whether an entry in the lyrics archive is really it. Shows nothing itself. No dependencies.
  */
 (() => {
     'use strict';
@@ -79,28 +79,46 @@
         return colorsOf.get(src);
     };
 
-    // ---- How long a song is (LRCLIB, as in the now playing view: the length most of its entries agree on) ----
+    // ---- Is this LRCLIB entry the very song on air? ----
+    // Same title, same artist, same version, or it is another song: many share a title, and one's words must never stand under another's name.
 
-    const plain = (value) => String(value || '').toLowerCase().replace(/ı/g, 'i').normalize('NFKD').replace(/[\u0300-\u036f'’`´]/g, '')
-        .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/\b(feat|featuring|ft)\b\.?.*$/, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-    // A remix or live take has another length than the original.
+    const letters = (value) => value.toLowerCase().replace(/ı/g, 'i').normalize('NFKD').replace(/[\u0300-\u036f'’‘`´]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    const FEAT = /[\s([]+(?:feat|featuring|ft)\b\.?.*$/i;
+    // What releases add to a title without it becoming another song: "- Remastered 2011", "(Radio Edit)", "[from ...]". Other brackets and dashes are part of the name ("Pt. 2").
+    const EXTRA = /\b(remaster(ed)?|version|versiyon|edit|mono|stereo|single|album|original|orijinal|deluxe|bonus|explicit|soundtrack|from|official|video|audio|lyrics?|remix|mix|live|canlı|acoustic|akustik|unplugged|sped|slowed|extended|demo|cover|instrumental|enstrümantal|enstrumantal|karaoke|with|prod)(?=$|[^\p{L}])/iu;
+    const titleOf = (value) => {
+        const title = String(value || '').replace(FEAT, '');
+        const short = title.replace(/\s*(\([^)]*\)|\[[^\]]*\])/g, (part) => (EXTRA.test(part) ? '' : part)).replace(/\s[-–—]\s+([^-–—]*)$/, (part) => (EXTRA.test(part) ? '' : part));
+        return letters(short) || letters(title);
+    };
+    // A remix or live take has other words, timing and length than the original; an instrumental has no words at all.
     const version = (title) => (String(title || '').toLowerCase().match(/[([][^)\]]*[)\]]|\s[-–—]\s.*$/g) || []).join(' ')
-        .match(/\b(remix|mix|live|canlı|acoustic|akustik|unplugged|sped|slowed|extended|demo|cover)\b/)?.[1] || '';
+        .match(/\b(remix|mix|live|canlı|acoustic|akustik|unplugged|sped|slowed|extended|demo|cover|instrumental|enstrümantal|enstrumantal|karaoke)(?=$|[^\p{L}])/u)?.[1] || '';
+    // The names in "A, B & C feat. D"; the whole counts too, for bands with an "and" in their name.
+    const namesOf = (value) => {
+        const all = String(value || '');
+        return new Set([all, ...all.split(/\s*(?:,|;|\/|&|\+|\bfeat\b\.?|\bfeaturing\b|\bft\b\.?|\bvs\b\.?|\s(?:x|and|ve|with)\s)\s*/i)].map((name) => letters(name).replace(/^the /, '')).filter(Boolean));
+    };
+    const isSameSong = (item, track, artist) => {
+        const got = item?.trackName || item?.name;
+        const title = titleOf(track);
+        if (!title || titleOf(got) !== title || version(got) !== version(track)) return false;
+        const names = namesOf(item.artistName);
+        return [...namesOf(artist)].some((name) => names.has(name));
+    };
+
+    // ---- How long a song is (the length most of its entries agree on) ----
+
     const lengths = new Map();
     const songLength = async (track, artist) => {
         const key = `${artist}\n${track}`;
         if (lengths.has(key)) return lengths.get(key);
-        const wantTrack = plain(track), wantArtist = plain(artist);
-        if (!wantTrack || !wantArtist) return 0;
+        if (!titleOf(track) || !letters(artist)) return 0;
         const query = new URLSearchParams({ track_name: track.replace(/\s*[[(].*$/, '').trim() || track, artist_name: artist });
         const response = await fetch(`https://lrclib.net/api/search?${query}`, { headers: { Accept: 'application/json' }, referrerPolicy: 'no-referrer', signal: AbortSignal.timeout?.(10000) });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const items = await response.json();
-        const all = (Array.isArray(items) ? items : []).filter((item) => {
-            const gotArtist = plain(item.artistName);
-            return plain(item.trackName || item.name) === wantTrack && gotArtist && (gotArtist.includes(wantArtist) || wantArtist.includes(gotArtist))
-                && version(item.trackName || item.name) === version(track);
-        }).map((item) => Number(item.duration) || 0).filter((seconds) => seconds > 20);
+        const all = (Array.isArray(items) ? items : []).filter((item) => isSameSong(item, track, artist)).map((item) => Number(item.duration) || 0).filter((seconds) => seconds > 20);
         const groups = all.map((seconds) => all.filter((other) => Math.abs(other - seconds) <= 2));
         const usual = groups.reduce((most, next) => (next.length > most.length ? next : most), []).sort((a, b) => a - b);
         const length = usual[Math.floor((usual.length - 1) / 2)] || 0;
@@ -118,16 +136,19 @@
     let heardFrom = null;
     const markConnected = () => { heardFrom = { at: performance.now(), time: audio.currentTime }; };
     if (audio) {
-        audio.addEventListener('loadstart', () => { heardFrom = null; });
+        ['emptied', 'loadstart'].forEach((type) => audio.addEventListener(type, () => { heardFrom = null; }));
         audio.addEventListener('loadedmetadata', markConnected);
         if (audio.readyState > 0) markConnected();
     }
     const listenerLag = () => {
+        const off = heardFrom ? '' : player.dataset.abOff; // paused and let go: as if just tuned in
+        if (!heardFrom && !off) return null;
         let burst = 0;
         try {
-            const { hostname, pathname } = new URL(audio.currentSrc || audio.src);
+            const { hostname, pathname } = new URL(off || audio.currentSrc || audio.src);
             if (hostname === 'stream.radiotedu.com') burst = BURST_BITS / bitrate(pathname);
         } catch { /* no address: count only the pauses */ }
+        if (off) return burst + 0.2;
         return Math.max(0, burst + 0.2 + (performance.now() - heardFrom.at) / 1000 - (audio.currentTime - heardFrom.time));
     };
     // A song already on when we tuned in may have an unknown start: the server then only knows when it was first asked.
@@ -175,11 +196,12 @@
         const key = `${s.stationId}\n${s.title}`;
         if (song.key !== key) { song = { key, length: 0, clock: null }; nextTry = 0; tries = 0; }
         if (!song.clock && performance.now() >= nextTry && s.title && s.title !== s.stationName) loadSong(key, s.stationId, s.title);
-        const now = song.clock && heardFrom ? song.clock.base + (performance.now() - song.clock.at) / 1000 - listenerLag() : -1;
+        const lag = listenerLag();
+        const now = song.clock && lag !== null ? song.clock.base + (performance.now() - song.clock.at) / 1000 - lag : -1;
         // Past the end by a margin means the clock belongs to something else (jingle, wrong start): stop pretending.
         const sound = now >= 0 && now < (song.length ? song.length + 15 : 900);
         return { now: sound ? (song.length ? Math.min(now, song.length) : now) : null, total: song.length, live: true };
     };
 
-    Object.defineProperty(window, 'RadioTEDUSong', { value: Object.freeze({ coverColors, getTime }) });
+    Object.defineProperty(window, 'RadioTEDUSong', { value: Object.freeze({ coverColors, getTime, isSameSong }) });
 })();

@@ -5,8 +5,11 @@
  *
  * 1. Reading the song from the stream fails now and then, and the answer then has no song. The last one is kept for a moment.
  * 2. radiotedu-core takes the moment it first saw a song for its start. The change really happened somewhere between the
- *    last sight of the song before and the first sight of this one: the middle is the best guess, and the more often anyone
+ *    last sight of the song before and the first sight of this one, and nearer to the second: in all five changes measured
+ *    against the stream itself (December 2026) the middle was 1 to 5 seconds early. The more often anyone
  *    asks, the closer it gets. If nobody was asking, the start is unknown, and track_start_known says so.
+ * 3. radiotedu-core keeps each answer for a few seconds. One of them once got stuck in the database for months, and with it the
+ *    question that catches the next song. An answer that old is thrown away before it is given again.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -14,6 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 const RADIOTEDU_AB_KEEP    = 30; // seconds a song survives empty answers
+const RADIOTEDU_AB_STUCK   = 60; // seconds after which a kept answer (meant for 2 to 5) must be stuck
 const RADIOTEDU_AB_MAX_GAP = 16; // seconds between two sights beyond which the start counts as unknown
 
 /**
@@ -46,7 +50,7 @@ function radiotedu_ab_live_clock( $state, array $payload, $now ) {
 			'before'  => $state ? $state['key'] : '',
 			'since'   => $checked,
 			'seen'    => $checked,
-			'started' => $known ? $first - (int) round( $gap / 2 ) : $first,
+			'started' => $known ? $first - (int) round( $gap / 4 ) : $first,
 			'known'   => $known,
 			'song'    => array(),
 		);
@@ -84,4 +88,23 @@ add_filter(
 		}
 		return $payload;
 	}
+);
+
+add_filter(
+	'rest_pre_dispatch',
+	function ( $result, $server, $request ) {
+		if ( ! preg_match( '#^/radiotedu/v1/stations/([^/]+)/live/?$#', (string) $request->get_route(), $found ) ) {
+			return $result;
+		}
+		// The names radiotedu-core gives them (station_live in class-radiotedu-rest.php).
+		$suffix = $request->get_param( 'player' ) ? '_player' : ( $request->get_param( 'clock' ) ? '_clock' : '' );
+		$name   = 'rt_live_' . md5( rawurldecode( $found[1] ) ) . $suffix;
+		$kept   = get_transient( $name );
+		if ( is_array( $kept ) && isset( $kept['checked_at'] ) && time() - (int) strtotime( (string) $kept['checked_at'] ) > RADIOTEDU_AB_STUCK ) {
+			delete_transient( $name );
+		}
+		return $result;
+	},
+	10,
+	3
 );

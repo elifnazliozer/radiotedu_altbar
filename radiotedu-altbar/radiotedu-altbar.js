@@ -156,11 +156,13 @@
     };
     const change = async (step) => {
         await load();
-        const target = all.length && neighbour(step);
-        if (target) play(target); else openList(true); // the list says what went wrong
+        const target = all.length ? neighbour(step) : null;
+        if (target) play(target);
+        return Boolean(target);
     };
-    prev.addEventListener('click', () => change(-1));
-    next.addEventListener('click', () => change(1));
+    // Without stations the list says what went wrong.
+    prev.addEventListener('click', async () => { if (!await change(-1)) openList(true); });
+    next.addEventListener('click', async () => { if (!await change(1)) openList(true); });
 
     // ---- Station list ----
 
@@ -328,6 +330,91 @@
     ['loadstart', 'waiting', 'play'].forEach((type) => el.audio.addEventListener(type, () => buffering(!el.audio.paused && el.audio.readyState < 3)));
     ['playing', 'pause', 'error'].forEach((type) => el.audio.addEventListener(type, () => buffering(false)));
 
+    // ---- Pausing a station ----
+    // Radio does not wait. Pausing only silences it: for ten seconds it plays on unheard, so that a second press is back at once,
+    // then the connection is let go (no data, no memory) and the next press tunes in anew. Either way one is back at what is on air now.
+    // To the theme, the now playing view and the mini player it is an ordinary pause: they all ask this element, which answers for itself here.
+    // data-ab-off on the player: the address of a stream let go, so that the songs' clocks run on without a sound to go by.
+
+    const HOLD_MS = 10000;
+    const audio = el.audio;
+    const own = (key) => Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, key);
+    const real = { paused: own('paused'), muted: own('muted'), play: audio.play, pause: audio.pause };
+    if (real.paused?.get && real.muted?.set) {
+        let hold = null;  // the timer while it plays on unheard
+        let off = '';     // the address of the stream let go
+        let muted = false; // what the listener has chosen, while it is held
+        const isPaused = () => real.paused.get.call(audio);
+        const setMuted = (value) => real.muted.set.call(audio, value);
+        const setOff = (address) => {
+            off = address;
+            if (address) player.dataset.abOff = address; else delete player.dataset.abOff;
+        };
+        const release = () => {
+            if (hold === null) return;
+            clearTimeout(hold);
+            hold = null;
+            setMuted(muted);
+        };
+        const letGo = () => {
+            setOff(audio.src || off);
+            real.pause.call(audio);
+            release();
+            audio.removeAttribute('src'); // with an address load() would tune in again, whatever preload says
+            audio.load();
+        };
+        Object.defineProperties(audio, {
+            paused: { configurable: true, get: () => hold !== null || isPaused() },
+            muted: {
+                configurable: true,
+                get: () => (hold !== null ? muted : real.muted.get.call(audio)),
+                set: (value) => {
+                    if (hold === null) { setMuted(value); return; }
+                    muted = Boolean(value);
+                    audio.dispatchEvent(new Event('volumechange'));
+                },
+            },
+            pause: {
+                configurable: true, writable: true,
+                value: () => {
+                    if (hold !== null) return;
+                    if (player.dataset.kind !== 'station' || isPaused()) { real.pause.call(audio); return; }
+                    if (audio.readyState < 3) { letGo(); audio.dispatchEvent(new Event('pause')); return; } // still connecting: nothing to play on
+                    muted = real.muted.get.call(audio);
+                    hold = setTimeout(letGo, HOLD_MS);
+                    setMuted(true);
+                    audio.dispatchEvent(new Event('pause'));
+                },
+            },
+            play: {
+                configurable: true, writable: true,
+                value: () => {
+                    const held = hold !== null && !isPaused();
+                    release();
+                    if (off && !audio.hasAttribute('src')) audio.src = off;
+                    const started = real.play.call(audio);
+                    if (held) ['play', 'playing'].forEach((type) => audio.dispatchEvent(new Event(type)));
+                    return started;
+                },
+            },
+        });
+        // Meanwhile the theme must not hear of trouble on the line: it would tune in again by itself.
+        ['pause', 'waiting', 'stalled', 'error'].forEach((type) => player.addEventListener(type, (event) => {
+            if (event.target !== audio || !event.isTrusted) return;
+            if (hold !== null || (off && isPaused())) {
+                event.stopImmediatePropagation();
+                if (type === 'error' && hold !== null) letGo();
+            } else if (type === 'pause' && isPaused() && player.dataset.kind === 'station') letGo(); // paused by the device, for a call say
+        }, true));
+        audio.addEventListener('emptied', () => { if (hold !== null && isPaused()) letGo(); }); // another quality was chosen meanwhile
+        audio.addEventListener('loadstart', () => {
+            if (!off) return;
+            if (player.dataset.kind === 'station' && isPaused()) letGo(); // the same, after it was let go
+            else if (audio.src !== off) setOff(''); // something else plays now
+        });
+        audio.addEventListener('loadedmetadata', () => setOff('')); // the clocks go by the sound again
+    }
+
     // ---- How far the song is: a hairline along the top edge, only there while it is really known ----
 
     const progress = make('div', 'rt-ab-progress', '<i></i>');
@@ -336,7 +423,7 @@
     card.append(progress);
     let shown = { song: '', at: 0 };
     const showProgress = () => {
-        if (document.hidden || el.audio.paused) return; // paused: it stays where it is
+        if (document.hidden || (el.audio.paused && player.dataset.kind !== 'station')) return; // a paused podcast stays where it is, the radio goes on
         const id = currentId();
         const song = `${player.dataset.kind}\n${id}\n${el.title.textContent}`;
         const time = window.RadioTEDUSong?.getTime?.({ kind: player.dataset.kind, stationId: id, title: el.title.textContent.trim(), stationName: all.find((item) => item.id === id)?.title });
@@ -352,6 +439,37 @@
     setInterval(showProgress, 1000);
     document.addEventListener('visibilitychange', showProgress);
     el.audio.addEventListener('seeked', showProgress);
+
+    // ---- A podcast's timeline: the volume's line and handle, with the time under the mouse ----
+
+    const seek = el.timeline.querySelector('[data-rt-seek]');
+    if (seek) {
+        const line = make('div', 'rt-ab-track rt-ab-seek', '<i></i><output aria-hidden="true"></output>');
+        const [fill, tip] = line.children;
+        seek.before(line);
+        line.append(seek);
+        const length = () => (Number.isFinite(el.audio.duration) ? el.audio.duration : 0);
+        const clock = (seconds) => {
+            const s = Math.floor(seconds), hours = Math.floor(s / 3600), pad = (n) => String(n).padStart(2, '0');
+            return hours ? `${hours}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}` : `${Math.floor(s / 60)}:${pad(s % 60)}`;
+        };
+        const showPlace = () => {
+            if (player.dataset.kind !== 'podcast') return;
+            const total = length();
+            if (!total) seek.value = '0'; // the next one is still loading: not the last one's place
+            fill.style.width = `${total ? (el.audio.currentTime / total) * 100 : 0}%`;
+            seek.setAttribute('aria-valuetext', `${clock(el.audio.currentTime)} / ${clock(total)}`);
+        };
+        ['timeupdate', 'seeking', 'loadedmetadata', 'durationchange', 'emptied'].forEach((type) => el.audio.addEventListener(type, showPlace));
+        seek.addEventListener('input', showPlace);
+        const HANDLE = 7; // its width: the middle of it runs from half of that to half of that before the end
+        line.addEventListener('pointermove', (event) => {
+            const box = line.getBoundingClientRect();
+            const at = Math.min(1, Math.max(0, (event.clientX - box.left - HANDLE / 2) / (box.width - HANDLE)));
+            tip.textContent = length() ? clock(at * length()) : '';
+        });
+        showPlace();
+    }
 
     // ---- Media keys, headset buttons and the browser's own media panel ----
 
@@ -402,6 +520,9 @@
         showLevel();
         sync();
     };
+    // For the now playing view, which has buttons of its own while this bar is away.
+    Object.defineProperty(window, 'RadioTEDUBar', { value: Object.freeze({ stations: load, currentId, play, change, setVolume, toggleMute }) });
+
     let queued = false;
     new MutationObserver(() => {
         if (queued) return;

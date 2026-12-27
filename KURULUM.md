@@ -1,4 +1,4 @@
-# RadioTEDU Altbar (örnek sürüm 0.3.2)
+# RadioTEDU Altbar (örnek sürüm 0.3.3)
 
 ## Bu bilgisayarda denemek
 
@@ -8,8 +8,8 @@
 ## Siteye kurmak
 
 1. Sitedeki ayrı **RadioTEDU Now Playing** eklentisini devre dışı bırak: aynısı altbarın içinde (`nowplaying/`). Ayrı **RadioTEDU Mini Player** eklentisini de kapat; açık kalırsa altbar onun yerine kendi içindekini yükler.
-2. `radiotedu-altbar-0.3.2.zip` dosyasını WordPress'e yükle ve etkinleştir.
-3. WP Fastest Cache önbelleğini temizle.
+2. `radiotedu-altbar-0.3.3.zip` dosyasını WordPress'e yükle ve etkinleştir.
+3. WP Fastest Cache'te **"Önbelleği ve küçültülmüş CSS/JS dosyalarını sil"** seçeneğini kullan. Yalnızca önbelleği silmek yetmeyebilir: site CSS'leri tek dosyada birleştirir, altbarın eski görünümü orada kalabilir.
 
 Kaldırmak için devre dışı bırakmak yeterli; temada hiçbir dosya değişmez.
 
@@ -20,3 +20,8 @@ Kaldırmak için devre dışı bırakmak yeterli; temada hiçbir dosya değişme
 - Ekran 960 px'ten darsa kalite ve market butonları ⋯ menüsüne geçer.
 - Yeni istasyon listeye kendiliğinden gelir; resmi için JS dosyasındaki `PICTURES` listesine bir satır eklenir.
 - `miniplayer/` klasörü `radiotedu-miniplayer` 1.0.0'ın yeniden tasarlanmış kopyasıdır.
+- Sözler yalnızca şarkı adı, sanatçı ve sürüm (remix, canlı…) birebir tutarsa gösterilir (`isSameSong`, `radiotedu-altbar-song.js`). Arşivin tümden yanlış söz verdiği sözsüz gruplar `nowplaying/` JS dosyasındaki `NO_WORDS` satırına eklenir.
+- Radyoda durdurmak sessize almak gibidir: 10 saniye sessizce sürer, sonra bağlantı bırakılır; tekrar basınca canlıdan başlar. Süre `radiotedu-altbar.js` içindeki `HOLD_MS`. Podcast kaldığı yerden devam eder.
+- Now Playing açılınca alt bar gider, düğmeler kapağın altında durur. Bilgisayarda sağ üstteki düğmeyle alt bara dönülebilir: o zaman bar fare oynayınca gelir, durunca gider. Seçim tarayıcıda hatırlanır (`rt_np_bar`); düğmeyi tanıtan baloncuk ilk 3 açılışta 7 saniye görünür, düğme bir kez kullanılınca bir daha çıkmaz; telefonda düğmeler hep kapağın altındadır.
+- Şarkının başlangıcını kimse görmediyse süre bilinmez: çizgide "Canlı" yazar, sonraki şarkıda düzelir. Site bir adresten dakikada en çok 120 soru kabul eder; sınıra yaklaşınca eklenti kendi sorularını keser.
+- `nowplaying/live-clock.php`, sitenin önbelleğinde takılıp kalan şarkı cevabını kendisi siler (Rock'ta 3 Eylül 2026'dan beri takılıydı).
