@@ -434,8 +434,8 @@
         .np:not(.is-settled) :is(.edge, .scroller, .empty) { transition: none; }
         .line { width: fit-content; max-width: 100%; padding: .26em 0; font-size: clamp(24px, 16px + 2.3cqw, 56px); line-height: 1.2; font-weight: 800; letter-spacing: -.02em;
                 text-wrap: balance; overflow-wrap: anywhere; color: #fff; transition: color .3s ease; }
-        .is-synced .line { cursor: pointer; color: rgba(255, 255, 255, .58); }
-        .is-synced .line:hover, .is-synced .line.is-now { color: #fff; }
+        .is-synced .line { cursor: default; color: rgba(255, 255, 255, .58); }
+        .is-synced .line.is-now { color: #fff; }
         .source { display: inline-block; margin-top: 40px; padding: 8px 0; font-size: 14px; font-weight: 600; color: rgba(255, 255, 255, .82); }
         .source:hover { color: #fff; }
 
@@ -621,13 +621,10 @@
     let songRequest = null; // AbortController for that song's requests
     let clock = null;       // { base: seconds into the song, at: performance.now() }
     let song = { status: 'idle', lines: [], synced: false, duration: 0 };
-    let offsetFor = null;   // the song that correction belongs to
-    let offset = 0;         // seconds, set when the listener taps the line being sung
     let lyricsAllowed = null; // whether the current station can have lyrics; null = decide afresh
     let following = true;
     let activeLine = -1;
     let drawn = null;       // the song whose lines are on screen: during a change of song that is still the one before
-    let ownClock = null;    // { key, clock }: set by tapping a line when the station's start time could not be used
     let timer = null;
     let returnFocus = null;
     let slideTimer = null;
@@ -638,7 +635,7 @@
     const position = () => {
         const lag = listenerLag();
         if (!clock || lag === null) return null;
-        return clock.base + (performance.now() - clock.at) / 1000 - lag + offset;
+        return clock.base + (performance.now() - clock.at) / 1000 - lag;
     };
 
     // The server takes the moment it first saw a song for its start. If nobody was listening before us, that moment is
@@ -998,7 +995,6 @@
         const key = songKey;
         clock = null;
         song = { status: 'idle', lines: [], synced: false, duration: 0 };
-        if (key !== offsetFor) { offset = 0; offsetFor = key; } // a tapped line corrects that song only: carried on, one stray tap would spoil every song after it
 
         if (kind !== 'station' || !stationId || !lyricsAllowed) { renderLyrics(); return; }
         song.status = 'loading';
@@ -1015,7 +1011,6 @@
                 again = true;
             } else {
                 clock = live?.track ? usableClock(live) : null;
-                if (!clock && ownClock?.key === key) clock = ownClock.clock;
                 const result = await findLyrics(track, live?.track ? live.artist : subtitle, request.signal);
                 if (live?.track) { noteTitle(title); expectEnd(live, result); }
                 next = { ...result, status: result?.lines.length ? 'ready' : 'none' };
@@ -1057,13 +1052,11 @@
     };
 
     // Asks the station again where the song is and brings the sung line back into view.
-    // After scrolling away the listener's own correction (a tapped line) is kept; pressed while already following,
-    // the timing itself must be what is wrong, so that correction is dropped too.
+    // The timing is the station's alone: the lines themselves cannot be tapped to change it.
     const syncLyrics = async () => {
         const request = songRequest;
         if (!request || el.resync.getAttribute('aria-busy') === 'true') return;
         const { stationId, title } = bar;
-        const wasFollowing = following;
         following = true;
         tick(true);
         showSync('busy');
@@ -1075,11 +1068,8 @@
                 live = await fetchLive(stationId, request.signal);
             }
             const fresh = live.track === title ? usableClock(live) : null;
-            if (fresh) {
-                clock = fresh;
-                if (wasFollowing) offset = 0;
-            }
-            if (fresh || (live.track === title && clock)) state = 'done'; // a line tapped by the listener stays the best clock there is
+            if (fresh) clock = fresh;
+            if (live.track === title && clock) state = 'done';
         } catch { /* the old clock keeps running */ }
         if (request.signal.aborted) return; // another song took over and has already reset the button
         showSync(state);
@@ -1687,21 +1677,6 @@
     el.scroller.addEventListener('pointerdown', (event) => { if (event.target === el.scroller) stopFollowing(); }); // scrollbar drag
     el.scroller.addEventListener('keydown', (event) => { if (/^(Arrow|Page)(Up|Down)$|^(Home|End| )$/.test(event.key)) stopFollowing(); });
     el.resync.addEventListener('click', syncLyrics);
-    el.scroller.addEventListener('click', (event) => {
-        const line = event.target.closest('.line');
-        if (!line || !song.synced || drawn !== song || !isPlaying()) return;
-        const { time } = song.lines[Number(line.dataset.index)];
-        const pos = position();
-        if (pos !== null) offset += time - pos;
-        else {
-            const lag = listenerLag();
-            if (lag === null) return;
-            clock = { base: time + lag - offset, at: performance.now() };
-            ownClock = { key: songKey, clock };
-        }
-        following = true;
-        tick(true);
-    });
 
     // Swipe down on the header or cover closes the view.
     let touchStart = null;
