@@ -1,4 +1,4 @@
-# RadioTEDU Altbar (örnek sürüm 0.3.7)
+# RadioTEDU Altbar (örnek sürüm 0.3.8)
 
 ## Bu bilgisayarda denemek
 
@@ -8,7 +8,7 @@
 ## Siteye kurmak
 
 1. Sitedeki ayrı **RadioTEDU Now Playing** eklentisini devre dışı bırak: aynısı altbarın içinde (`nowplaying/`). Ayrı **RadioTEDU Mini Player** eklentisini de kapat; açık kalırsa altbar onun yerine kendi içindekini yükler.
-2. `radiotedu-altbar-0.3.7.zip` dosyasını WordPress'e yükle ve etkinleştir.
+2. `radiotedu-altbar-0.3.8.zip` dosyasını WordPress'e yükle ve etkinleştir.
 3. WP Fastest Cache'te **"Önbelleği ve küçültülmüş CSS/JS dosyalarını sil"** seçeneğini kullan. Yalnızca önbelleği silmek yetmeyebilir: site CSS'leri tek dosyada birleştirir, altbarın eski görünümü orada kalabilir.
 
 Kaldırmak için devre dışı bırakmak yeterli; temada hiçbir dosya değişmez.

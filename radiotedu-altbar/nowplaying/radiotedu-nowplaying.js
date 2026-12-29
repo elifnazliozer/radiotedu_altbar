@@ -1039,6 +1039,25 @@
         }
     };
 
+    // Twice a minute the station is asked again where the song is, so that a wrong start does not last until the next song.
+    // Nothing is redrawn: only the line being sung may change. Not with the lyrics out of sight, nor when the site is busy.
+    const KEEP_MS = 30000;
+    const keepClock = async () => {
+        const request = songRequest;
+        if (!isOpen || document.hidden || view === 'cover' || song.status !== 'ready' || !song.synced || performance.now() < quietUntil) return;
+        try {
+            const live = await fetchLive(bar.stationId, request.signal);
+            if (request.signal.aborted || live.track !== bar.title) return;
+            const fresh = usableClock(live);
+            if (!fresh) return;
+            const start = ({ base, at }) => base - at / 1000;
+            if (clock && Math.abs(start(fresh) - start(clock)) < 0.25) return; // the same, but for the rounding
+            clock = fresh;
+            tick();
+        } catch { /* the old clock keeps running */ }
+    };
+    setInterval(keepClock, KEEP_MS);
+
     // ---- Sync button ----
 
     let syncTimer = null;
