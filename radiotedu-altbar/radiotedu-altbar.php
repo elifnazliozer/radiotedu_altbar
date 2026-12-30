@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       RadioTEDU Altbar
  * Description:       Alttaki oynatıcı çubuğunu yeniden düzenler: solda kapak, şarkı, beğen ve market; tam ortada oynat ile önceki/sonraki istasyon; sağda ses, kalite, istasyon listesi mini oynatıcı ve "şimdi çalıyor". RadioTEDU Now Playing ile Mini Player bu eklentinin içindedir. Temaya dokunmaz; devre dışı bırakınca tamamen kalkar.
- * Version:           0.3.9
+ * Version:           0.3.11
  * Requires at least: 5.0
  * Requires PHP:      7.0
  * Author:            RadioTEDU
@@ -34,6 +34,16 @@ add_action(
 	}
 );
 
+// Where radiotedu-altbar.js finds its other files when a cache plugin has merged it into a file of its own.
+add_action(
+	'wp_head',
+	function () {
+		$address = add_query_arg( 'ver', filemtime( __DIR__ . '/radiotedu-altbar.js' ), plugins_url( 'radiotedu-altbar.js', __FILE__ ) );
+		echo '<script data-no-optimize="1" data-no-defer="1" data-cfasync="false" data-wpfc-render="false">window.__rtAltbar=' . wp_json_encode( $address, JSON_HEX_TAG ) . ";</script>\n";
+	},
+	1
+);
+
 add_action(
 	'wp_enqueue_scripts',
 	function () {
@@ -47,25 +57,9 @@ add_action(
 		wp_enqueue_script( 'radiotedu-altbar-song', plugins_url( 'radiotedu-altbar-song.js', __FILE__ ), $deps, $version( 'radiotedu-altbar-song.js' ), true );
 		wp_enqueue_script( 'radiotedu-altbar', plugins_url( 'radiotedu-altbar.js', __FILE__ ), array_merge( $deps, array( 'radiotedu-altbar-song' ) ), $version( 'radiotedu-altbar.js' ), true );
 
-		if ( ! wp_script_is( 'radiotedu-nowplaying', 'enqueued' ) ) {
-			wp_enqueue_script(
-				'radiotedu-nowplaying',
-				plugins_url( 'nowplaying/radiotedu-nowplaying.js', __FILE__ ),
-				array_merge( $deps, array( 'radiotedu-altbar' ) ),
-				$version( 'nowplaying/radiotedu-nowplaying.js' ),
-				true
-			);
-		}
-
-		// The mini player in the bar's own look, in place of the one from the separate plugin, should that still be active.
+		// The now playing view and the mini player are fetched by radiotedu-altbar.js, when somebody is about to use them.
+		// The mini player from the separate plugin, should that still be active, gives way to the one in here.
 		wp_dequeue_script( 'radiotedu-miniplayer' );
-		wp_enqueue_script(
-			'radiotedu-altbar-miniplayer',
-			plugins_url( 'miniplayer/radiotedu-miniplayer.js', __FILE__ ),
-			array_merge( $deps, array( 'radiotedu-altbar' ) ),
-			$version( 'miniplayer/radiotedu-miniplayer.js' ),
-			true
-		);
 	},
 	30
 );

@@ -8,7 +8,11 @@
 (() => {
     'use strict';
 
-    const SCRIPT = document.currentScript?.src || ''; // the stations' pictures are beside this file
+    // This file's own address: the stations' pictures and the code that is fetched later are beside it. A cache plugin may have put this code
+    // into a file of its own, elsewhere; then the address the plugin has written into the page counts, or else the usual one.
+    const SCRIPT = [document.currentScript?.src, window.__rtAltbar]
+        .find((address) => typeof address === 'string' && /\/radiotedu-altbar\.js(\?|$)/.test(address))
+        || `${location.origin}/wp-content/plugins/radiotedu-altbar/radiotedu-altbar.js`;
 
     // Posts and comments can carry data-rt-* attributes too, but WordPress strips form fields from them, and they come before the bar.
     // So the real bar is the last one with a working volume slider and a play button that is a button, not a link.
@@ -29,8 +33,8 @@
     if (Object.values(el).some((node) => !node)) return; // another theme version: better its own bar than half of this one
 
     const LABELS = {
-        tr: { prev: 'Önceki istasyon', next: 'Sonraki istasyon', mute: 'Sesi kapat', unmute: 'Sesi aç', volume: 'Ses düzeyi', stations: 'İstasyonlar', live: 'Canlı yayın', more: 'Diğer', quality: 'Yayın kalitesi', buy: 'Şarkıyı satın al', oneQuality: 'Bu yayında tek kalite var.', noBuy: 'Bu şarkı için bağlantı yok.', failed: 'İstasyonlar yüklenemedi. Biraz sonra tekrar dene.', loading: 'Yükleniyor…' },
-        en: { prev: 'Previous station', next: 'Next station', mute: 'Mute', unmute: 'Unmute', volume: 'Volume', stations: 'Stations', live: 'Live radio', more: 'More', quality: 'Stream quality', buy: 'Buy this track', oneQuality: 'This stream has a single quality.', noBuy: 'No links for this track.', failed: 'Stations could not be loaded. Try again shortly.', loading: 'Loading…' },
+        tr: { prev: 'Önceki istasyon', next: 'Sonraki istasyon', mute: 'Sesi kapat', unmute: 'Sesi aç', volume: 'Ses düzeyi', stations: 'İstasyonlar', view: 'Tam ekran aç', mini: 'Mini oynatıcı', live: 'Canlı yayın', more: 'Diğer', quality: 'Yayın kalitesi', buy: 'Şarkıyı satın al', oneQuality: 'Bu yayında tek kalite var.', noBuy: 'Bu şarkı için bağlantı yok.', failed: 'İstasyonlar yüklenemedi. Biraz sonra tekrar dene.', loading: 'Yükleniyor…' },
+        en: { prev: 'Previous station', next: 'Next station', mute: 'Mute', unmute: 'Unmute', volume: 'Volume', stations: 'Stations', view: 'Open full screen', mini: 'Mini player', live: 'Live radio', more: 'More', quality: 'Stream quality', buy: 'Buy this track', oneQuality: 'This stream has a single quality.', noBuy: 'No links for this track.', failed: 'Stations could not be loaded. Try again shortly.', loading: 'Loading…' },
     };
     const L = () => LABELS[String(document.documentElement.lang || 'tr').slice(0, 2).toLowerCase()] || LABELS.en;
 
@@ -96,6 +100,49 @@
     center.append(el.controls, el.timeline);
     // The theme's pause sign is drawn half a unit right of the middle.
     el.toggle.querySelector('.rt-player__pause-icon path')?.setAttribute('d', 'M6.5 5h4v14h-4zM13.5 5h4v14h-4z');
+    // In the round design play turns into pause and back: the triangle, cut down the middle, opens into the two bars.
+    const PLAY = [8, 5, 13.5, 8.5, 13.5, 15.5, 8, 19, 13.5, 8.5, 19, 12, 19, 12, 13.5, 15.5];
+    const PAUSE = [5.85, 5, 9.3, 5, 9.3, 19, 5.85, 19, 14.7, 5, 18.15, 5, 18.15, 19, 14.7, 19];
+    // A white disc with the sign cut out of it: what is behind the button shows through.
+    const playSign = (svg) => {
+        svg.setAttribute('viewBox', '-2 -2 52 52'); // some room round the disc, or its edge is cut flat on four sides
+        svg.innerHTML = '<mask id="rt-play-cut" maskUnits="userSpaceOnUse" x="-2" y="-2" width="52" height="52"><rect x="-2" y="-2" width="52" height="52" fill="#fff" style="stroke:none"/><path transform="translate(24 24) scale(1.42) translate(-12 -12)" style="fill:#000;stroke:#000;stroke-width:1.2;stroke-linejoin:round"/></mask><circle cx="24" cy="24" r="24" mask="url(#rt-play-cut)" style="fill:#fff;stroke:none"/>';
+        const path = svg.querySelector('path');
+        let at = null; // 0 is play, 1 is pause
+        let goal = null;
+        let frame = 0;
+        const draw = () => {
+            const p = PLAY.map((from, i) => +(from + (PAUSE[i] - from) * at).toFixed(2));
+            path.setAttribute('d', [0, 8].map((i) => `M${p[i]} ${p[i + 1]}L${p[i + 2]} ${p[i + 3]} ${p[i + 4]} ${p[i + 5]} ${p[i + 6]} ${p[i + 7]}z`).join(''));
+        };
+        return (playing, smooth = true) => {
+            const to = playing ? 1 : 0;
+            if (to === goal && smooth) return;
+            goal = to;
+            cancelAnimationFrame(frame);
+            if (at === null || !smooth || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) { at = to; draw(); return; }
+            const from = at;
+            const start = performance.now();
+            const step = (now) => {
+                const t = Math.min(1, Math.max(0, now - start) / 260);
+                at = from + (to - from) * (t < .5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2);
+                draw();
+                if (t < 1) frame = requestAnimationFrame(step);
+            };
+            frame = requestAnimationFrame(step);
+        };
+    };
+    const signSvg = document.body.classList.contains('ux-body') && el.toggle.querySelector('.rt-player__pause-icon') && el.toggle.querySelector('.rt-player__play-icon');
+    if (signSvg) {
+        // Previous and next: as tall as the sign in the disc, a thick line and a full triangle
+        [[prev, 'M.75.75h2v16.5h-2z', 'M4.4 9 17.25 1.2v15.6z'], [next, 'M15.25.75h2v16.5h-2z', 'M13.6 9 .75 1.2v15.6z']].forEach(([button, line, arrow]) => {
+            button.innerHTML = `<svg viewBox="0 0 18 18" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="${line}${arrow}"/></svg>`;
+        });
+        const show = playSign(signSvg);
+        const follow = () => show(player.classList.contains('is-playing'));
+        follow();
+        new MutationObserver(follow).observe(player, { attributes: true, attributeFilter: ['class'] });
+    }
     el.toggle.before(prev);
     el.toggle.after(next);
     // The theme's volume label stays behind, empty and hidden: the mini player looks for it when placing its own button.
@@ -112,7 +159,7 @@
     const MAIN = 'radiotedu-main'; // what the play button starts when nothing has been chosen
     // The API gives every station the same picture. Each has its own beside this file: its logo from the station logo set, on a square. Unknown stations keep the API's.
     const PICTURES = ['main', 'classic', 'jazz', 'lofi', 'rock', 'spark', 'ai-en', 'ai-fr', 'maincharacter', 'situation'].map((name) => `radiotedu-${name}`);
-    const picture = (item) => (SCRIPT && PICTURES.includes(item.id) ? new URL(`stations/${item.id}.webp${new URL(SCRIPT).search}`, SCRIPT).href : String(item.artwork || ''));
+    const picture = (item) => (PICTURES.includes(item.id) ? new URL(`stations/${item.id}.webp${new URL(SCRIPT).search}`, SCRIPT).href : String(item.artwork || ''));
 
     // Started from a button on the page, or playing a song without a cover, a station shows the theme's picture of it: ours takes its place.
     // Between two songs the last cover stays until the next one is there. The theme shows the station's picture for the moment in
@@ -262,7 +309,7 @@
         note.hidden = all.length > 0;
         if (rows.children.length === all.length) { markCurrent(); return; }
         rows.replaceChildren(...all.map((item) => {
-            const row = make('button', '', '<img alt="" width="44" height="44" decoding="async" fetchpriority="low" referrerpolicy="no-referrer"><span></span><b class="rt-ab-eq" aria-hidden="true"><i></i><i></i><i></i></b>');
+            const row = make('button', '', '<img alt="" width="44" height="44" decoding="async" fetchpriority="high" referrerpolicy="no-referrer"><span></span><b class="rt-ab-eq" aria-hidden="true"><i></i><i></i><i></i></b>');
             row.dataset.station = item.id;
             row.querySelector('span').textContent = short(item);
             row.querySelector('img').src = item.artwork;
@@ -658,6 +705,7 @@
         leftovers.forEach(([text, write]) => write(l === LABELS.tr ? text : TURKISH_ONLY[text]));
         name(listButton, l.stations);
         name(moreButton, l.more);
+        lateLabels();
         [l.quality, l.buy].forEach((text, i) => setText(menu.querySelectorAll('h2')[i], text));
         [l.oneQuality, l.noBuy].forEach((text, i) => setText(menu.querySelectorAll('p')[i], text));
         el.slider.setAttribute('aria-label', l.volume);
@@ -666,7 +714,80 @@
         sync();
     };
     // For the now playing view, which has buttons of its own while this bar is away.
-    Object.defineProperty(window, 'RadioTEDUBar', { value: Object.freeze({ stations: load, currentId, play, change, setVolume, toggleMute }) });
+    Object.defineProperty(window, 'RadioTEDUBar', { value: Object.freeze({ stations: load, currentId, play, change, setVolume, toggleMute, playSign }) });
+
+    // ---- The now playing view and the mini player ----
+    // Two thirds of this plugin's code, and most visitors open neither. So only their buttons are here from the start; the code is fetched
+    // when somebody is about to use it: the mouse, a finger or the keyboard reaches the bar. A press that comes before the code is made again.
+    const late = (file, isHere) => {
+        let coming = null;
+        const get = () => (coming ||= new Promise((done, failed) => {
+            if (isHere()) { done(); return; } // a page or another plugin has brought it
+            const script = document.createElement('script');
+            script.src = new URL(file + new URL(SCRIPT).search, SCRIPT).href;
+            script.fetchPriority = 'high'; // somebody is waiting for it: not behind the page's pictures
+            script.onload = done;
+            script.onerror = () => { script.remove(); coming = null; failed(new Error(file)); }; // the next press tries again
+            document.head.append(script);
+        }));
+        return { get, isHere };
+    };
+    const lateView = late('nowplaying/radiotedu-nowplaying-view.js', () => window.__radioteduNowPlaying === true);
+    const lateMini = late('miniplayer/radiotedu-miniplayer-window.js', () => window.__radioteduMiniPlayer === true);
+    const lateSign = (body, width) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+    const viewButton = make('button', 'rt-icon-button rt-np-launch', lateSign('<path d="m6 15 6-6 6 6"/>', 2));
+    viewButton.setAttribute('aria-expanded', 'false');
+    const miniButton = make('button', 'rt-icon-button rt-miniplayer-open', lateSign('<path d="M20.5 10V5.5h-17v13H10M13 13h7.500v5.500H13z"/>', 1.8));
+    miniButton.setAttribute('data-rt-miniplayer-open', '');
+    miniButton.setAttribute('aria-pressed', 'false');
+    miniButton.hidden = !('documentPictureInPicture' in window);
+    if (!lateMini.isHere()) el.actions.append(miniButton);
+    if (!lateView.isHere()) el.actions.append(viewButton);
+    // The separate now playing plugin, should it still be active, brings its own button.
+    addEventListener('load', () => { if (player.querySelectorAll('.rt-np-launch').length > 1) viewButton.remove(); }, { once: true });
+    function lateLabels() { // once the code is here it names its button itself
+        if (!lateView.isHere()) name(viewButton, L().view);
+        if (!lateMini.isHere()) name(miniButton, L().mini);
+    }
+    const again = async (part, target, sign) => {
+        if (sign.getAttribute('aria-busy') === 'true') return;
+        sign.setAttribute('aria-busy', 'true');
+        try {
+            await part.get();
+            // The view slides up from a place it must have been drawn in first. The mini player's window opens only right after a press: no waiting there.
+            if (part === lateView) await new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); setTimeout(done, 200); });
+            target.click();
+        } catch (error) { console.warn('[RadioTEDU Altbar]', error); } finally { sign.removeAttribute('aria-busy'); }
+    };
+    // Capture phase, as in the view itself: on phones the theme opens its own expanded bar from these same taps.
+    player.addEventListener('click', (event) => {
+        const target = event.target;
+        const onMini = target.closest('.rt-miniplayer-open');
+        const onView = target.closest('.rt-np-launch, .rt-player__art') || (innerWidth <= 820 && target.closest('.rt-player__identity, [data-rt-player-expand]'));
+        const part = onMini ? lateMini : onView ? lateView : null;
+        if (!part || part.isHere()) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        again(part, onMini || onView, onMini || viewButton);
+    }, true);
+    const thrifty = () => navigator.connection?.saveData === true; // then nothing before the press
+    const near = () => {
+        ['pointerover', 'pointerdown', 'focusin'].forEach((type) => player.removeEventListener(type, near));
+        load().then(renderList);
+        if (thrifty()) return;
+        lateView.get().catch(() => {});
+        if (!miniButton.hidden && innerWidth > 820) lateMini.get().catch(() => {});
+    };
+    ['pointerover', 'pointerdown', 'focusin'].forEach((type) => player.addEventListener(type, near, { passive: true }));
+    // Where no mouse announces a press, and for those who read the lyrics (the view then watches for the next song), it comes in a quiet moment once the radio plays.
+    const usesLyrics = () => { try { return localStorage.getItem('rt_np_lyrics') === '1'; } catch { return false; } };
+    const onPlaying = () => {
+        if (thrifty() || !(usesLyrics() || matchMedia('(hover: none)').matches)) return;
+        el.audio.removeEventListener('playing', onPlaying);
+        (window.requestIdleCallback || setTimeout)(() => lateView.get().catch(() => {}), { timeout: 4000 });
+    };
+    el.audio.addEventListener('playing', onPlaying);
+    if (!el.audio.paused) onPlaying();
 
     let queued = false;
     new MutationObserver(() => {
@@ -692,5 +813,5 @@
     new MutationObserver(relabel).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
 
     relabel();
-    load().then(() => { renderList(); sync(); }); // the list is ready, pictures and all, before it is opened
+    load().then(sync); // the names for previous and next; the list and its pictures are drawn when somebody comes near
 })();

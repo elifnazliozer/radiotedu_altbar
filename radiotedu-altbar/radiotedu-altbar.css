@@ -89,6 +89,8 @@
 .rt-ab .rt-icon-button svg { width: 22px !important; height: 22px !important; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .rt-player.rt-ab .rt-ab-left .rt-icon-button:is(:hover, [aria-expanded="true"]), .rt-ab .rt-icon-button:is(:hover, [aria-expanded="true"]) { background: var(--ab-soft) !important; }
 .rt-ab .rt-icon-button:active { transform: scale(.94); }
+/* An icon may be redrawn while the button is held down; the browser would then forget the press, had it begun on the icon. */
+.rt-ab button svg { pointer-events: none; }
 .rt-ab .rt-icon-button:disabled { opacity: .35; cursor: default; background: transparent !important; transform: none; }
 .rt-player.rt-ab .rt-ab-left [data-rt-player-favorite].is-active { color: var(--ab-red) !important; }
 .rt-ab [data-rt-player-favorite].is-active svg { fill: currentColor; }
@@ -137,6 +139,10 @@
 /* Their work is done by the volume button, the now playing view and its lyrics. */
 .rt-ab .rt-player__actions > :is(.rt-volume, .rt-player__expand, .rt-player__lyrics-toggle) { display: none !important; }
 .rt-ab .rt-miniplayer-open[hidden] { display: none !important; }
+
+/* The now playing view's and the mini player's buttons, before their code is here */
+.rt-ab .rt-player__art { cursor: pointer; }
+.rt-ab .rt-icon-button[aria-busy="true"] svg { animation: rt-ab-wait .5s .15s ease-in-out infinite alternate; }
 
 /* The theme's own lyrics window opened by itself over the page; the now playing view shows the same lyrics, in time with the song. */
 .rt-ab .rt-player__lyrics { display: none !important; }
@@ -345,7 +351,6 @@
 .ux-body .rt-ab .rt-ab-chip { border-radius: var(--ab-r3); }
 .ux-body .rt-player.rt-ab .rt-ab-left .rt-icon-button, .ux-body .rt-ab .rt-icon-button, .ux-body .rt-ab .rt-player__quality .rt-player__quality-btn { border-radius: var(--ab-r2) !important; }
 .ux-body .rt-ab :is(.rt-ab-step, .rt-player__skip) { border-radius: var(--ab-r2); }
-.ux-body .rt-ab .rt-player__skip:hover { background: var(--ab-soft); }
 
 /* The site's colours for the stations, and what is readable on them. */
 .ux-body .rt-player.rt-ab { --st: var(--ab-red); --on-st: #fff; }
@@ -359,32 +364,39 @@
 .ux-body :is(.rt-ab[data-ab-station="radiotedu-maincharacter"], .rt-ab-list [data-station="radiotedu-maincharacter"]) { --st: #e86f3a; --on-st: #0b0b0d; }
 .ux-body :is(.rt-ab[data-ab-station="radiotedu-situation"], .rt-ab-list [data-station="radiotedu-situation"]) { --st: #8b91a2; --on-st: #0b0b0d; }
 
-/* Play is the record of the station cards, small: its label is always RadioTEDU's red, and it turns while the radio plays.
-   Previous and next sit in a groove behind it. */
-.ux-body .rt-ab .rt-player__controls { position: relative; isolation: isolate; gap: 6px; }
-.ux-body .rt-ab .rt-player__controls::before { content: ""; position: absolute; z-index: -1; inset: 50% 0 auto; height: 40px; margin-top: -20px; box-sizing: border-box; border: 1px solid var(--ab-line); border-radius: 99px; background: rgba(255, 255, 255, .06); }
+/* Play, previous and next are plain signs, nothing behind them; play is a white disc with its sign cut out. */
+.ux-body .rt-ab .rt-player__controls { gap: clamp(6px, 2.5vw - 13px, 19px); }
+.ux-body .rt-ab[data-kind="podcast"] .rt-player__controls { gap: 6px; }
 .ux-body .rt-ab :is(.rt-ab-step, .rt-player__controls .rt-player__skip) { width: 46px; height: 40px; border-radius: 99px; }
-.ux-body .rt-ab .rt-ab-step svg { width: 20px; height: 20px; stroke-linejoin: round; stroke-linecap: round; }
+.ux-body .rt-ab .rt-ab-step svg { width: 19px; height: 19px; stroke-linejoin: round; }
 .ux-body .rt-ab .rt-player__main, .ux-body .rt-ab .rt-player__main:hover {
-    position: relative; isolation: isolate; width: 54px; height: 54px; border: 0; border-radius: 50%; background: none !important; color: #fff; box-shadow: 0 0 0 1px rgba(255, 255, 255, .2), 0 4px 14px rgba(0, 0, 0, .5);
+    width: 48px; height: 48px; border: 0; border-radius: 50%; background: none !important; box-shadow: none;
 }
-.ux-body .rt-ab .rt-player__main::before {
-    content: ""; position: absolute; z-index: -1; inset: 0; border-radius: 50%;
-    background: radial-gradient(circle closest-side, var(--ab-red) 61%, #0b0b0e 64%, #0b0b0e 68%, transparent 71%),
-        conic-gradient(from 20deg, transparent 6%, rgba(255, 255, 255, .42) 11%, transparent 17%, transparent 50%, rgba(255, 255, 255, .34) 59%, transparent 67%),
-        repeating-radial-gradient(circle, #15151a 0 1px, #2c2c35 1px 2px);
-    animation: rt-ab-spin 4s linear infinite paused;
+.ux-body .rt-ab .rt-player__main svg { width: 48px; height: 48px; }
+/* One sign, whose shape changes (playSign in radiotedu-altbar.js) */
+.ux-body .rt-ab .rt-player__main .rt-player__play-icon { display: block !important; }
+.ux-body .rt-ab .rt-player__main .rt-player__pause-icon { display: none !important; }
+.ux-body .rt-ab .rt-player__main:is(:hover, :active) { transform: none; }
+
+/* Every sign of the bar rests in a light grey; under the mouse, or with its panel open, it grows a little and turns white.
+   The grey is solid: a see-through one would show where a sign's line lies over its filling. */
+.ux-body .rt-player.rt-ab { --ab-rest: #b9b9c1; }
+.ux-body .rt-player.rt-ab :is(.rt-ab-left .rt-icon-button, .rt-icon-button, .rt-ab-step, .rt-player__skip, .rt-player__main) { background: none !important; color: var(--ab-rest) !important; transition: color .18s, transform .18s; }
+.ux-body .rt-player.rt-ab .rt-player__quality .rt-player__quality-btn { background: none !important; color: var(--ab-rest) !important; transition: color .18s, border-color .18s; }
+.ux-body .rt-player.rt-ab .rt-player__quality .rt-player__quality-btn.is-flac { background: var(--ab-red) !important; color: #fff !important; }
+.ux-body .rt-ab :is(.rt-icon-button, .rt-ab-step, .rt-player__main) svg { transition: transform .18s ease-out; }
+.ux-body .rt-player.rt-ab :is(.rt-icon-button, .rt-ab-step, .rt-player__skip, .rt-player__main, .rt-player__quality .rt-player__quality-btn):is(:focus-visible, [aria-expanded="true"]):not(:disabled) { color: #fff !important; }
+.ux-body .rt-ab .rt-icon-button[aria-expanded="true"] svg { transform: scale(1.14); }
+@media (hover: hover) {
+    .ux-body .rt-player.rt-ab :is(.rt-ab-left .rt-icon-button, .rt-icon-button, .rt-ab-step, .rt-player__skip, .rt-player__main, .rt-player__quality .rt-player__quality-btn):hover:not(:disabled) { color: #fff !important; }
+    .ux-body .rt-ab :is(.rt-icon-button, .rt-ab-step, .rt-player__main):hover:not(:disabled) svg, .ux-body .rt-ab .rt-player__skip:hover { transform: scale(1.14); }
+    .ux-body .rt-ab .rt-player__main:hover svg { transform: scale(1.06) !important; }
 }
-.ux-body .rt-ab.is-playing .rt-player__main::before { animation-play-state: running; }
-@keyframes rt-ab-spin { to { transform: rotate(1turn); } }
-.ux-body .rt-ab .rt-player__main svg { width: 22px; height: 22px; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
-/* It stays put: grown or shrunk, the sign would shift by a fraction of a pixel. */
-.ux-body .rt-ab .rt-player__main:is(:hover, :active) { transform: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, .55), 0 4px 14px rgba(0, 0, 0, .5); }
-.ux-body .rt-ab .rt-player__main:active svg { opacity: .75; }
-.ux-body .rt-ab[data-kind="podcast"] .rt-player__controls::before { height: 32px; margin-top: -16px; }
+.ux-body .rt-player.rt-ab .rt-ab-left [data-rt-player-favorite].rt-icon-button.is-active:is(*, :hover) { color: var(--ab-red) !important; }
+.ux-body .rt-ab :is(.rt-ab-step, .rt-player__main):active svg { transform: scale(1) !important; }
 .ux-body .rt-ab[data-kind="podcast"] .rt-player__controls .rt-player__skip { height: 32px; }
 .ux-body .rt-ab[data-kind="podcast"] :is(.rt-player__main, .rt-player__main:hover) { width: 42px; height: 42px; }
-.ux-body .rt-ab[data-kind="podcast"] .rt-player__main svg { width: 18px; height: 18px; }
+.ux-body .rt-ab[data-kind="podcast"] .rt-player__main svg { width: 39px; height: 39px; }
 
 .ux-body .rt-ab .rt-ab-panel, .ux-body .rt-ab .rt-player__quality .rt-player__quality-menu, .ux-body .rt-ab .rt-player__store .rt-player__store-menu {
     border-radius: var(--ab-r) !important; box-shadow: 0 12px 32px rgba(0, 0, 0, .45) !important;
@@ -428,13 +440,11 @@
     .ux-body .rt-player.rt-ab { --ab-pad: 7px; }
     .ux-body .rt-ab .rt-ab-card { margin-left: 0; } /* no hard shadow to make room for */
     .ux-body .rt-ab :is(.rt-player__main, .rt-player__main:hover), .ux-body .rt-ab[data-kind="podcast"] :is(.rt-player__main, .rt-player__main:hover) { width: 44px; height: 44px; margin: 0 4px 0 3px; }
-    .ux-body .rt-ab .rt-player__main svg, .ux-body .rt-ab[data-kind="podcast"] .rt-player__main svg { width: 20px; height: 20px; }
-    .ux-body .rt-ab .rt-player__controls::before { display: none; }
+    .ux-body .rt-ab .rt-player__main svg, .ux-body .rt-ab[data-kind="podcast"] .rt-player__main svg { width: 41px; height: 41px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
     .rt-ab *, .rt-ab *::after, .rt-ab :is(.rt-ab-list, .rt-ab-menu), .rt-ab .rt-ab-list[hidden], .rt-ab .rt-ab-menu[hidden], .rt-ab .rt-player__quality .rt-player__quality-menu, .rt-ab .rt-player__quality .rt-player__quality-menu[hidden], .rt-ab .rt-player__store .rt-player__store-menu, .rt-ab .rt-player__store .rt-player__store-menu[hidden] { transition: none !important; }
     .rt-ab.is-buffering .rt-player__main svg { animation: none; opacity: .5; }
     .rt-ab .rt-ab-eq i { animation: none !important; transform: scaleY(.6); }
-    .ux-body .rt-ab .rt-player__main::before { animation: none; }
 }

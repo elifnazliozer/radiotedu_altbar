@@ -162,6 +162,9 @@
     watchStation();
     new MutationObserver(watchStation).observe(player, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-id'] });
 
+    // For the now playing view, which is fetched only when somebody is about to use it: what has been heard and seen so far.
+    const soFar = () => ({ heardFrom, tuned: { ...tuned, titles: [...tuned.titles] } });
+
     let song = { key: '', length: 0, clock: null };
     let nextTry = 0;
     let tries = 0;
@@ -258,5 +261,5 @@
         queue.forEach((id) => asked.delete(id)); // not asked after all
     };
 
-    Object.defineProperty(window, 'RadioTEDUSong', { value: Object.freeze({ coverColors, getTime, isSameSong, shortName, shortLine, isStationName, twoLines, onAir, lookOnAir }) });
+    Object.defineProperty(window, 'RadioTEDUSong', { value: Object.freeze({ coverColors, getTime, isSameSong, shortName, shortLine, isStationName, twoLines, onAir, lookOnAir, soFar }) });
 })();

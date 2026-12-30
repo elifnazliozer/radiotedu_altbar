@@ -11,10 +11,11 @@ const PLUGIN = path.join(__dirname, 'radiotedu-altbar');
 const FILES = {
   '/__altbar/radiotedu-altbar.css': 'text/css', '/__altbar/radiotedu-altbar.js': 'text/javascript', '/__altbar/radiotedu-altbar-song.js': 'text/javascript',
   '/__altbar/nowplaying/radiotedu-nowplaying.js': 'text/javascript', '/__altbar/miniplayer/radiotedu-miniplayer.js': 'text/javascript',
+  '/__altbar/nowplaying/radiotedu-nowplaying-view.js': 'text/javascript', '/__altbar/miniplayer/radiotedu-miniplayer-window.js': 'text/javascript',
 };
 const ON_SITE = '/wp-content/plugins/radiotedu-altbar/';
 const HEAD = '<link rel="stylesheet" href="/__altbar/radiotedu-altbar.css">';
-const SCRIPTS = '<script src="/__altbar/radiotedu-altbar-song.js"></script><script src="/__altbar/radiotedu-altbar.js"></script><script src="/__altbar/nowplaying/radiotedu-nowplaying.js"></script><script src="/__altbar/miniplayer/radiotedu-miniplayer.js"></script>';
+const SCRIPTS = '<script src="/__altbar/radiotedu-altbar-song.js"></script><script src="/__altbar/radiotedu-altbar.js"></script>';
 // Mini pencereyi desteklemeyen tarayıcılarda (Claude'un içindeki gibi) yerine sayfada, köşesinden çekilip boyutlanan bir kutu açılır. Sınırlar Chrome'un gerçek penceresinde ölçülenler.
 const PIP = `<script>if(!('documentPictureInPicture' in window))window.documentPictureInPicture={requestWindow:async(o)=>{const f=document.createElement('iframe');f.id='pip-taklit';f.style.cssText='position:fixed;right:32px;top:90px;width:'+o.width+'px;height:'+o.height+'px;min-width:242px;min-height:60px;max-width:80vw;max-height:80vh;border:0;z-index:9999;resize:both;overflow:hidden;box-shadow:0 12px 50px #0009';document.body.append(f);const w=f.contentWindow;w.close=()=>{w.dispatchEvent(new Event('pagehide'));f.remove()};return w}};</script>`;
 // Sitedeki ayrı Now Playing eklentisinin yerine, altbarın içindeki kopya yüklenir.
