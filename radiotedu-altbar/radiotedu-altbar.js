@@ -111,17 +111,19 @@
     const config = window.RadioTEDUConfig || {};
     const MAIN = 'radiotedu-main'; // what the play button starts when nothing has been chosen
     // The API gives every station the same picture. Each has its own beside this file: its logo from the station logo set, on a square. Unknown stations keep the API's.
-    const PICTURES = ['main', 'classic', 'jazz', 'lofi', 'rock', 'spark', 'ai-en', 'ai-fr', 'maincharacter'].map((name) => `radiotedu-${name}`);
+    const PICTURES = ['main', 'classic', 'jazz', 'lofi', 'rock', 'spark', 'ai-en', 'ai-fr', 'maincharacter', 'situation'].map((name) => `radiotedu-${name}`);
     const picture = (item) => (SCRIPT && PICTURES.includes(item.id) ? new URL(`stations/${item.id}.webp${new URL(SCRIPT).search}`, SCRIPT).href : String(item.artwork || ''));
 
     // Started from a button on the page, or playing a song without a cover, a station shows the theme's picture of it: ours takes its place.
     // Between two songs the last cover stays until the next one is there. The theme shows the station's picture for the moment in
     // which it asks for the song, so that one has to wait a little: often the song's cover has arrived by then.
+    // Not so when the station itself changes: the name is new at once, and the picture comes with it.
     const PICTURE_WAIT_MS = 900;
     const FADE_MS = 350;
     const ownPictures = new Set(PICTURES.map((id) => picture({ id })));
     let onScreen = '';
     let held = '';
+    let pictured = ''; // the station the picture on screen belongs to
     let holdTimer = null;
     let turn = 0;
     // The last picture lies on top until the next one can be painted. It is kept loaded all along: one made at the moment it is
@@ -148,8 +150,14 @@
         clearTimeout(holdTimer);
         held = '';
         if (from && !covering) {
-            last = spares.find((node) => node.getAttribute('src') === from) || spares.find((node) => node !== last);
-            if (last.getAttribute('src') !== from) last.src = from;
+            // Going through the stations fast, the picture just left may not be loaded here yet: then the one before it stays a moment longer, rather than nothing.
+            const ready = (node) => node.getAttribute('src') && node.complete && node.naturalWidth > 0;
+            const same = spares.find((node) => node.getAttribute('src') === from);
+            if (same && ready(same)) last = same;
+            else if (!ready(last)) {
+                last = same || spares.find((node) => node !== last);
+                if (last.getAttribute('src') !== from) last.src = from;
+            }
             spares.forEach((node) => node.getAnimations().forEach((animation) => animation.cancel()));
             last.style.opacity = '1';
             covering = true;
@@ -168,11 +176,14 @@
     const samePicture = () => {
         const src = el.artImg.getAttribute('src') || '';
         const name = !player.dataset.kind && /\/radiotedu-player-logo\.\w+$/.test(src) ? MAIN // nothing chosen yet: what the play button starts
-            : /\/images\/stations\/(?:[\w-]+\/)*(radiotedu-[\w-]+)\.\w+(?:\?.*)?$/.exec(src)?.[1].replace('energize', 'spark');
+            : /\/(?:images\/stations\/(?:[\w-]+\/)*|releases\/[\w\/-]+\/assets\/)(radiotedu-[\w-]+)\.\w+(?:\?.*)?$/.exec(src)?.[1].replace('energize', 'spark');
         const own = ownPictures.has(src) ? src : name && picture({ id: name });
         const next = own || src;
+        const station = el.favorite.dataset.id || '';
+        const tuned = station !== pictured;
+        pictured = station;
         if (next === onScreen) { clearTimeout(holdTimer); held = ''; setPicture(next); return; }
-        if (!own || !onScreen || player.dataset.kind !== 'station') { showPicture(next); return; }
+        if (!own || !onScreen || tuned || player.dataset.kind !== 'station') { showPicture(next); return; }
         setPicture(onScreen);
         if (held === own) return;
         clearTimeout(holdTimer);
@@ -183,6 +194,8 @@
     pictures.observe(el.artImg, { attributes: true, attributeFilter: ['src'] });
     samePicture();
 
+    // On air, but missing from the API's list. Once the API has it, its own entry is the one that counts.
+    const EXTRA = [{ id: 'radiotedu-situation', title: 'Situation', streams: { default: 'https://stream.radiotedu.com/situation' } }];
     let all = [];
     let request = null;
     const load = () => {
@@ -194,7 +207,9 @@
                 const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout?.(10000) });
                 const body = await response.json();
                 const items = Array.isArray(body) ? body : body?.data;
-                all = (Array.isArray(items) ? items : [])
+                const known = Array.isArray(items) ? items : [];
+                const missing = known.length ? EXTRA.filter((extra) => !known.some((item) => item?.id === extra.id || item?.streams?.default === extra.streams.default)) : [];
+                all = [...known, ...missing]
                     .filter((item) => item?.id && /^[\w-]+$/.test(item.id) && /^https:\/\//i.test(String(item.streams?.default || '')))
                     .map((item) => ({ id: String(item.id), title: String(item.title || item.id), src: String(item.streams.default), artwork: picture(item) }));
             } catch { /* all stays empty: asked again next time */ }
@@ -207,13 +222,16 @@
     const short = (item) => window.RadioTEDUSong?.shortName?.(item.title, item.id) || item.title;
     const currentId = () => (player.dataset.kind === 'station' ? el.favorite.dataset.id || '' : '');
     // Same data attributes as the theme's own station buttons: its click handler starts the station.
+    let standIn = null;
     const play = (item) => {
         const button = document.createElement('button');
         button.type = 'button';
         button.hidden = true;
         Object.assign(button.dataset, { rtPlay: 'station', id: item.id, src: item.src, title: item.title, subtitle: L().live, artwork: item.artwork });
         document.body.append(button);
+        standIn = button;
         button.click();
+        standIn = null;
         button.remove();
     };
     const neighbour = (step) => {
@@ -244,11 +262,11 @@
         note.hidden = all.length > 0;
         if (rows.children.length === all.length) { markCurrent(); return; }
         rows.replaceChildren(...all.map((item) => {
-            const row = make('button', '', '<img alt="" width="44" height="44" loading="lazy" referrerpolicy="no-referrer"><span></span><b class="rt-ab-eq" aria-hidden="true"><i></i><i></i><i></i></b>');
+            const row = make('button', '', '<img alt="" width="44" height="44" decoding="async" fetchpriority="low" referrerpolicy="no-referrer"><span></span><b class="rt-ab-eq" aria-hidden="true"><i></i><i></i><i></i></b>');
             row.dataset.station = item.id;
             row.querySelector('span').textContent = short(item);
             row.querySelector('img').src = item.artwork;
-            row.addEventListener('click', () => { openList(false, true); if (item.id !== currentId() || el.audio.paused) play(item); });
+            row.addEventListener('click', () => { if (item.id !== currentId() || el.audio.paused) play(item); });
             const entry = document.createElement('li');
             entry.append(row);
             return entry;
@@ -260,10 +278,12 @@
         listButton.setAttribute('aria-expanded', String(open));
         if (!open) { if (restoreFocus) listButton.focus({ preventScroll: true }); return; }
         showVolume(false);
-        note.textContent = L().loading;
-        renderList();
-        await load();
-        note.textContent = L().failed;
+        if (!all.length) {
+            note.textContent = L().loading;
+            renderList();
+            await load();
+            note.textContent = L().failed;
+        }
         renderList();
         const row = rows.querySelector('[aria-current="true"]');
         if (row) rows.scrollTop += row.getBoundingClientRect().top - rows.getBoundingClientRect().top - row.offsetHeight; // in the middle, with its neighbours
@@ -294,6 +314,7 @@
     const shops = [...player.querySelectorAll('[data-rt-buy-apple], [data-rt-buy-amazon]')].map((source) => ({ source, button: proxy(source, source.textContent.trim()) }));
     menu.querySelector('.rt-ab-tiers').append(...tiers.map((entry) => entry.button));
     menu.querySelector('.rt-ab-buy').append(...shops.map((entry) => entry.button));
+    const hasShop = () => !el.store.hidden && !window.RadioTEDUSong?.isStationName?.(el.title.textContent.trim()); // a jingle is not for sale
     const renderMenu = () => {
         const [tierBox, shopBox] = [menu.querySelector('.rt-ab-tiers'), menu.querySelector('.rt-ab-buy')];
         const [tierNote, shopNote] = menu.querySelectorAll('p');
@@ -306,8 +327,8 @@
         shops.forEach(({ source, button }) => show(button, !source.hidden));
         show(tierBox, !el.quality.hidden);
         show(tierNote, el.quality.hidden);
-        show(shopBox, !el.store.hidden);
-        show(shopNote, el.store.hidden);
+        show(shopBox, hasShop());
+        show(shopNote, !hasShop());
     };
     const openMenu = (open, restoreFocus = false) => {
         menu.hidden = !open;
@@ -322,6 +343,7 @@
 
     // Capture phase: some of the bar's other buttons stop their clicks from travelling on.
     document.addEventListener('click', (event) => {
+        if (event.target === standIn) return; // a station chosen in the list: it stays open
         if (!list.hidden && !stations.contains(event.target)) openList(false);
         if (!menu.hidden && !more.contains(event.target) && !event.target.closest('[data-quality]')) openMenu(false);
     }, true);
@@ -432,8 +454,27 @@
             audio.removeAttribute('src'); // with an address load() would tune in again, whatever preload says
             audio.load();
         };
+        // A broadcast has no end: when the server closes the line, the browser takes it for one and stops. Then we tune in again,
+        // at once the first time, and give up when it keeps happening: the server drops a listener when another one at the same address
+        // tunes in to the same station, and two of them must not go on pushing each other out.
+        let relink = null; // the timer until then
+        let ends = [];
+        const stopRelink = () => { clearTimeout(relink); relink = null; };
+        const tuneIn = () => {
+            const now = performance.now();
+            ends = ends.filter((time) => now - time < 60000);
+            if (ends.length >= 3) { ends = []; return false; }
+            stopRelink();
+            relink = setTimeout(() => {
+                relink = null;
+                audio.src = audio.src; // the same address, a new connection
+                real.play.call(audio).catch(() => {});
+            }, ends.length ? 1500 : 0);
+            ends.push(now);
+            return true;
+        };
         Object.defineProperties(audio, {
-            paused: { configurable: true, get: () => hold !== null || isPaused() },
+            paused: { configurable: true, get: () => hold !== null || (relink === null && isPaused()) },
             muted: {
                 configurable: true,
                 get: () => (hold !== null ? muted : real.muted.get.call(audio)),
@@ -447,6 +488,7 @@
                 configurable: true, writable: true,
                 value: () => {
                     if (hold !== null) return;
+                    if (relink !== null) { stopRelink(); letGo(); audio.dispatchEvent(new Event('pause')); return; }
                     if (player.dataset.kind !== 'station' || isPaused()) { real.pause.call(audio); return; }
                     if (audio.readyState < 3) { letGo(); audio.dispatchEvent(new Event('pause')); return; } // still connecting: nothing to play on
                     muted = real.muted.get.call(audio);
@@ -460,6 +502,7 @@
                 value: () => {
                     const held = hold !== null && !isPaused();
                     release();
+                    stopRelink();
                     if (off && !audio.hasAttribute('src')) audio.src = off;
                     const started = real.play.call(audio);
                     if (held) ['play', 'playing'].forEach((type) => audio.dispatchEvent(new Event(type)));
@@ -468,15 +511,18 @@
             },
         });
         // Meanwhile the theme must not hear of trouble on the line: it would tune in again by itself.
-        ['pause', 'waiting', 'stalled', 'error'].forEach((type) => player.addEventListener(type, (event) => {
+        ['pause', 'waiting', 'stalled', 'error', 'ended'].forEach((type) => player.addEventListener(type, (event) => {
             if (event.target !== audio || !event.isTrusted) return;
             if (hold !== null || (off && isPaused())) {
                 event.stopImmediatePropagation();
-                if (type === 'error' && hold !== null) letGo();
+                if ((type === 'error' || type === 'ended') && hold !== null) letGo();
+            } else if (player.dataset.kind === 'station' && (relink !== null || (type === 'pause' && audio.ended && tuneIn()))) {
+                event.stopImmediatePropagation();
             } else if (type === 'pause' && isPaused() && player.dataset.kind === 'station') letGo(); // paused by the device, for a call say
         }, true));
         audio.addEventListener('emptied', () => { if (hold !== null && isPaused()) letGo(); }); // another quality was chosen meanwhile
         audio.addEventListener('loadstart', () => {
+            stopRelink(); // tuned in to something else by now
             if (!off) return;
             if (player.dataset.kind === 'station' && isPaused()) letGo(); // the same, after it was let go
             else if (audio.src !== off) setOff(''); // something else plays now
@@ -511,7 +557,7 @@
 
     // ---- A podcast's timeline: the volume's line and handle, with the time under the mouse ----
 
-    const seek = el.timeline.querySelector('[data-rt-seek]');
+    const seek = el.timeline.querySelector('[data-rt-seek], [data-ux-seek]');
     if (seek) {
         const line = make('div', 'rt-ab-track rt-ab-seek', '<i></i><output aria-hidden="true"></output>');
         const [fill, tip] = line.children;
@@ -531,12 +577,16 @@
         };
         ['timeupdate', 'seeking', 'loadedmetadata', 'durationchange', 'emptied'].forEach((type) => el.audio.addEventListener(type, showPlace));
         seek.addEventListener('input', showPlace);
-        const HANDLE = 7; // its width: the middle of it runs from half of that to half of that before the end
+        const HANDLE = document.body.classList.contains('ux-body') ? 14 : 7; // its width: the middle of it runs from half of that to half of that before the end
         line.addEventListener('pointermove', (event) => {
             const box = line.getBoundingClientRect();
             const at = Math.min(1, Math.max(0, (event.clientX - box.left - HANDLE / 2) / (box.width - HANDLE)));
             tip.textContent = length() ? clock(at * length()) : '';
+            peek();
         });
+        const peek = () => el.timeline.classList.toggle('is-peeking', Boolean(tip.textContent) && line.matches(':hover, :active'));
+        line.addEventListener('pointerleave', peek);
+        addEventListener('pointerup', () => setTimeout(peek));
         showPlace();
     }
 
@@ -564,9 +614,9 @@
         node.before(copy);
         return { node, copy };
     });
-    const showShort = ({ node, copy }) => {
+    const showShort = ({ node, copy }, i, both) => {
         const full = node.textContent.trim();
-        const text = player.dataset.kind === 'podcast' ? full : window.RadioTEDUSong?.shortLine?.(full, currentId()) ?? full;
+        const text = player.dataset.kind === 'podcast' ? full : window.RadioTEDUSong?.twoLines?.(...[0, 1].map((k) => both[k]?.node.textContent.trim() || ''), currentId())[i] ?? full;
         const differs = text !== full;
         if (differs) setText(copy, text);
         if (copy.hidden === differs) copy.hidden = !differs;
@@ -575,9 +625,10 @@
     let tinted = '';
     const sync = () => {
         const station = all.find((item) => item.id === currentId());
-        setText(chip, station && station.title !== el.title.textContent.trim() ? short(station) : '');
         lines.forEach(showShort);
-        el.storeToggle.disabled = el.store.hidden;
+        const title = (lines[0]?.copy.hidden === false ? lines[0].copy : el.title).textContent.trim();
+        setText(chip, station && title !== short(station) ? short(station) : '');
+        el.storeToggle.disabled = !hasShop();
         el.qualityToggle.disabled = el.quality.hidden;
         renderMenu();
         const src = el.artImg.src;
@@ -591,6 +642,7 @@
             if (button.title !== full) name(button, full);
         });
         markCurrent();
+        if (player.dataset.abStation !== currentId()) player.dataset.abStation = currentId(); // for its colour
         setKeys();
         const song = `${player.dataset.kind}\n${currentId()}\n${el.title.textContent}`;
         if (shown.song && shown.song !== song) { progress.hidden = true; shown = { song: '', at: 0 }; } // never the last song's line under a new name
@@ -622,8 +674,23 @@
         queued = true;
         queueMicrotask(() => { queued = false; sync(); });
     }).observe(player, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['src', 'hidden', 'class', 'data-kind', 'data-id'] });
+    // On a screen scaled to 125% the middle often falls between two pixels: the buttons would shift by a hair whenever the bar comes to rest.
+    const middle = player.querySelector('.rt-player__controls');
+    const settle = () => [[card, card], [middle, player.querySelector('.rt-player__main')]].forEach(([node, edge]) => {
+        node.style.translate = '';
+        const { left } = edge.getBoundingClientRect();
+        const off = Math.round(left * devicePixelRatio) / devicePixelRatio - left;
+        if (Math.abs(off) > 0.01) node.style.translate = `${off}px`;
+    });
+    const settling = new ResizeObserver(settle);
+    [card, middle].forEach((node) => settling.observe(node));
+    addEventListener('resize', settle);
+    settle();
+    // An open panel lifts the bar above the page's notices (see the style sheet).
+    const showLift = () => player.classList.toggle('has-panel', Boolean(player.querySelector('[aria-expanded="true"]:not(.rt-np-launch)')));
+    new MutationObserver(showLift).observe(player, { subtree: true, attributes: true, attributeFilter: ['aria-expanded'] });
     new MutationObserver(relabel).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
 
     relabel();
-    load().then(sync);
+    load().then(() => { renderList(); sync(); }); // the list is ready, pictures and all, before it is opened
 })();

@@ -1,4 +1,4 @@
-# RadioTEDU Altbar (örnek sürüm 0.3.8)
+# RadioTEDU Altbar (örnek sürüm 0.3.9)
 
 ## Bu bilgisayarda denemek
 
@@ -8,7 +8,7 @@
 ## Siteye kurmak
 
 1. Sitedeki ayrı **RadioTEDU Now Playing** eklentisini devre dışı bırak: aynısı altbarın içinde (`nowplaying/`). Ayrı **RadioTEDU Mini Player** eklentisini de kapat; açık kalırsa altbar onun yerine kendi içindekini yükler.
-2. `radiotedu-altbar-0.3.8.zip` dosyasını WordPress'e yükle ve etkinleştir.
+2. `radiotedu-altbar-0.3.9.zip` dosyasını WordPress'e yükle ve etkinleştir.
 3. WP Fastest Cache'te **"Önbelleği ve küçültülmüş CSS/JS dosyalarını sil"** seçeneğini kullan. Yalnızca önbelleği silmek yetmeyebilir: site CSS'leri tek dosyada birleştirir, altbarın eski görünümü orada kalabilir.
 
 Kaldırmak için devre dışı bırakmak yeterli; temada hiçbir dosya değişmez.
@@ -19,6 +19,8 @@ Kaldırmak için devre dışı bırakmak yeterli; temada hiçbir dosya değişme
 - Temanın "Detay", ve söz butonları ile kendiliğinden açılan söz penceresi gizlenir (CSS dosyasında).
 - Ekran 960 px'ten darsa kalite ve market butonları ⋯ menüsüne geçer.
 - Yeni istasyon listeye kendiliğinden gelir; resmi için JS dosyasındaki `PICTURES` listesine bir satır eklenir.
+- Situation sitenin istasyon kaydında yoktur; aynı dosyadaki `EXTRA` satırı ekler. Kayda eklendiği gün oradaki kayıt geçerli olur, iki kez görünmez.
+- Sunucu canlı yayının bağlantısını kapatırsa altbar kendisi yeniden bağlanır; bir dakikada üçten fazla olursa bırakır (`tuneIn`). Yalnızca bugünkü sitede: yeni tasarımın oynatıcısı kendi işini kendi görür.
 - `miniplayer/` klasörü `radiotedu-miniplayer` 1.0.0'ın yeniden tasarlanmış kopyasıdır.
 - Sözler yalnızca şarkı adı, sanatçı ve sürüm (remix, canlı…) birebir tutarsa gösterilir (`isSameSong`, `radiotedu-altbar-song.js`). Arşivin tümden yanlış söz verdiği sözsüz gruplar `nowplaying/` JS dosyasındaki `NO_WORDS` satırına eklenir.
 - Radyoda durdurmak sessize almak gibidir: 10 saniye sessizce sürer, sonra bağlantı bırakılır; tekrar basınca canlıdan başlar. Süre `radiotedu-altbar.js` içindeki `HOLD_MS`. Podcast kaldığı yerden devam eder.

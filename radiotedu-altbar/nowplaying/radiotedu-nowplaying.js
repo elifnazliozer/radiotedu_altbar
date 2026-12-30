@@ -220,7 +220,20 @@
     // Four "lightness chroma hue" values (oklch), one per wandering glow. Keep lightness at .56 or below: white text sits on top.
     // The fifth value is the accent for the selected tab, buttons, cover shadow and progress line.
     // A new station needs a line here; until then it gets the RadioTEDU reds.
-    const STATION_COLORS = {
+    // The new site design is rounded and has station colours of its own (the site's --station-accent).
+    const isRound = document.body.classList.contains('ux-body');
+    const STATION_COLORS = isRound ? {
+        'radiotedu-main': ['.48 .2 28', '.42 .15 12', '.38 .1 45', '.5 .21 28', '#e31e26'],
+        'radiotedu-classic': ['.46 .14 303', '.38 .12 285', '.42 .11 325', '.5 .15 303', '#7854a3'],
+        'radiotedu-jazz': ['.53 .11 67', '.43 .1 48', '.46 .08 85', '.55 .115 67', '#c4833c'],
+        'radiotedu-lofi': ['.5 .065 181', '.42 .07 200', '.45 .055 160', '.54 .07 181', '#649a90'],
+        'radiotedu-rock': ['.46 .19 268', '.38 .15 285', '.4 .13 250', '.5 .2 268', '#3655d6'],
+        'radiotedu-spark': ['.55 .13 118', '.45 .12 138', '.5 .105 100', '.56 .135 118', '#c7da44'],
+        'radiotedu-ai-en': ['.52 .09 209', '.42 .08 235', '.44 .07 185', '.55 .095 209', '#0e9aa7'],
+        'radiotedu-ai-fr': ['.5 .17 7', '.42 .15 350', '.44 .13 28', '.54 .18 7', '#d94e7a'],
+        'radiotedu-maincharacter': ['.54 .15 42', '.46 .14 22', '.52 .11 65', '.55 .155 42', '#e86f3a'],
+        'radiotedu-situation': ['.4 .03 265', '.33 .03 250', '.36 .025 285', '.43 .035 265', '#8b91a2'],
+    } : {
         'radiotedu-main': ['.48 .2 28', '.42 .15 12', '.38 .1 45', '.5 .21 28', '#ed1c24'],            // red
         'radiotedu-classic': ['.45 .165 330', '.38 .13 308', '.42 .13 352', '.48 .17 330', '#a63aa1'],  // purple
         'radiotedu-jazz': ['.53 .13 61', '.43 .11 42', '.45 .09 85', '.55 .135 61', '#cf7000'],         // amber
@@ -230,10 +243,11 @@
         'radiotedu-ai-en': ['.48 .2 28', '.38 .03 250', '.4 .15 10', '.42 .03 250', '#ed1c24'],         // AI red with graphite
         'radiotedu-ai-fr': ['.48 .2 27', '.4 .15 264', '.4 .15 10', '.42 .16 264', '#ed1c24'],          // AI red with blue
         'radiotedu-maincharacter': ['.54 .17 18', '.47 .16 355', '.53 .13 45', '.55 .175 20', '#f0505c'], // coral
+        'radiotedu-situation': ['.4 .03 265', '.33 .03 250', '.36 .025 285', '.43 .035 265', '#8b91a2'], // graphite
     };
 
     // Stations that never have lyrics open with the cover alone. Podcasts do too.
-    const NO_LYRICS = new Set(['radiotedu-lofi', 'radiotedu-classic', 'radiotedu-ai-en', 'radiotedu-ai-fr']);
+    const NO_LYRICS = new Set(['radiotedu-lofi', 'radiotedu-classic', 'radiotedu-ai-en', 'radiotedu-ai-fr', 'radiotedu-situation']);
     const canHaveLyrics = ({ kind, stationId }) => kind !== 'podcast' && !NO_LYRICS.has(stationId);
 
     // Apple serves the same cover at any size; the bar only asks for 300px.
@@ -404,11 +418,20 @@
         [data-level="off"] > .key { color: #ff4d54; }
 
         .list { position: absolute; right: 0; bottom: calc(100% + 8px); text-align: left; width: min(300px, 100cqw - 16px); transform-origin: 100% 100%;
-                transition: opacity .2s ease-out, transform .34s cubic-bezier(.16, 1, .3, 1), visibility 0s; }
+                transition: opacity .2s ease-out, transform .34s cubic-bezier(.16, 1, .3, 1), visibility 0s; will-change: opacity, transform; }
         .list[hidden] { display: block !important; visibility: hidden; opacity: 0; transform: translateY(16px) scale(.97); pointer-events: none;
                 transition: opacity .18s ease-in, transform .22s cubic-bezier(.4, 0, .8, .4), visibility 0s .22s; } /* laid out, so that it can sink away */
         .list h2 { padding: 14px 16px 10px; font-size: 11.5px; line-height: 1.3; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; }
-        .list ul { list-style: none; margin: 0 0 6px; padding: 0 4px; max-height: max(112px, min(280px, 100cqh - 190px)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .6) transparent; }
+        .list ul { list-style: none; margin: 0 0 6px; padding: 0 4px; max-height: min(168px, max(112px, 100cqh - 190px)); overflow-y: auto; overscroll-behavior: contain; scroll-snap-type: y proximity; } /* three rows, as in the bar's list, and its scroll bar */
+        .list li { scroll-snap-align: start; }
+        .list ul::-webkit-scrollbar { width: 17px; }
+        .list ul::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+        .list ul::-webkit-scrollbar-track { background: linear-gradient(rgba(255, 255, 255, .22), rgba(255, 255, 255, .22)) center / 2px 100% no-repeat; }
+        .list ul::-webkit-scrollbar-thumb { min-height: 28px; border: solid transparent; border-width: 0 6px; background: currentColor content-box; }
+        .list ul::-webkit-scrollbar-thumb:is(:hover, :active) { border-width: 0 5px; }
+        .is-round .list ul::-webkit-scrollbar-thumb { border-radius: 99px; }
+        @supports selector(::-webkit-scrollbar) { .list ul { scrollbar-width: auto; scrollbar-color: auto; } }
+        @supports not selector(::-webkit-scrollbar) { .list ul { scrollbar-width: thin; scrollbar-color: #fff rgba(255, 255, 255, .16); } }
         .list li button { position: relative; display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 12px; width: 100%; padding: 6px 10px 6px 12px; font-size: 15px; font-weight: 700; text-align: left; outline-offset: -2px; }
         .list li button::before { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 4px; background: var(--stripe, #ed1c24); }
         .list li button:hover { background: rgba(255, 255, 255, .14); }
@@ -516,6 +539,48 @@
             }
             @container (min-height: 480px) { .title { -webkit-line-clamp: 2; } }
         }
+        /* ---- The new site design ---- as in radiotedu-altbar.css: rounded, soft shadows, white round play button. The radii are the site's own. */
+        .is-round { --ink: var(--surface-player, #121218); --r: var(--radius-lg, 18px); --r2: var(--radius-btn, 9px); }
+        .is-round :is(.tool, .key, .pill, .hint, .grip, .list li button, .list img) { border-radius: var(--r2); }
+        .is-round .hint { box-shadow: 0 12px 32px rgba(0, 0, 0, .45); }
+        .is-round .art, .is-round .art img { border-radius: min(var(--r), 9cqh); } /* a small cover in a low window gets smaller corners */
+        .is-round .art { box-shadow: 0 24px 56px rgba(0, 0, 0, .45); }
+        .is-round .panel { border-radius: var(--r); box-shadow: 0 12px 32px rgba(0, 0, 0, .45); }
+        .is-round :is(.track, .fill) { border-radius: 2px; }
+        /* Play is the record of the site's station cards, with previous and next in a groove behind it (see radiotedu-altbar.css). */
+        .is-round .main { position: relative; isolation: isolate; gap: 8px; }
+        .is-round .main::before { content: ""; position: absolute; z-index: -1; inset: 50% 0 auto; height: 44px; margin-top: -22px; border: 1px solid rgba(255, 255, 255, .16); border-radius: 99px; background: rgba(255, 255, 255, .08); }
+        .is-round .main .key { width: 50px; border-radius: 99px; }
+        .is-round .main .key svg { stroke-linejoin: round; stroke-linecap: round; }
+        .is-round .play, .is-round .play:hover { --d: 0px; position: relative; isolation: isolate; width: 64px; height: 64px; margin-block: -5px; border: 0; border-radius: 50%; background: none; color: #fff; box-shadow: 0 0 0 1px rgba(255, 255, 255, .2), 0 6px 18px rgba(0, 0, 0, .5); }
+        .is-round .play::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: 50%;
+                background: radial-gradient(circle closest-side, #e31e26 61%, #0b0b0e 64%, #0b0b0e 68%, transparent 71%),
+                    conic-gradient(from 20deg, transparent 6%, rgba(255, 255, 255, .42) 11%, transparent 17%, transparent 50%, rgba(255, 255, 255, .34) 59%, transparent 67%),
+                    repeating-radial-gradient(circle, #15151a 0 1px, #2c2c35 1px 2px);
+                animation: spin 4s linear infinite paused; }
+        .is-round.is-live .play::before { animation-play-state: running; }
+        @keyframes spin { to { transform: rotate(1turn); } }
+        .is-round .play svg { width: 26px; height: 26px; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
+        .is-round .play:is(:hover, :active) { transform: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, .55), 0 6px 18px rgba(0, 0, 0, .5); } /* it stays put: grown or shrunk, the sign would shift */
+        .is-round .play:active svg { opacity: .75; }
+        .is-round .slide::-webkit-slider-thumb { width: 14px; height: 14px; margin-top: 1px; border-radius: 50%; }
+        .is-round .slide::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; }
+        .is-round .slide:is(:hover, :active)::-webkit-slider-thumb { transform: scale(1.15); }
+        .is-round .slide:is(:hover, :active)::-moz-range-thumb { transform: scale(1.15); }
+        .is-round .list ul { margin-bottom: 8px; padding: 0 8px; }
+        .is-round .list li button { padding-left: 14px; }
+        .is-round .list li button::before { left: 3px; top: 12px; bottom: 12px; border-radius: 4px; }
+        /* The station that is on, as in the bar's list: a dark row, its colour round the logo and in the bars */
+        .is-round .list li button { grid-template-columns: 44px minmax(0, 1fr) 20px; }
+        .is-round .list li button[aria-current="true"] { background: rgba(255, 255, 255, .09); color: #fff; }
+        .is-round .list li button[aria-current="true"] img { box-shadow: 0 0 0 2px var(--stripe); }
+        .bars { display: none; align-items: flex-end; justify-content: center; gap: 2px; height: 14px; color: color-mix(in srgb, var(--stripe) 75%, #fff); }
+        .is-round .list li button[aria-current="true"] .bars { display: flex; }
+        .bars i { width: 3px; height: 100%; border-radius: 2px; background: currentColor; transform-origin: bottom; transform: scaleY(.3); animation: bars .9s ease-in-out infinite alternate; }
+        .bars i:nth-child(2) { animation-delay: -.5s; } .bars i:nth-child(3) { animation-delay: -.25s; }
+        @keyframes bars { from { transform: scaleY(.25); } to { transform: scaleY(1); } }
+        .np:not(.is-live) .bars i { display: none; }
+        .np:not(.is-live) .bars::before { content: ""; width: 11px; height: 14px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
         @media (prefers-reduced-motion: reduce) {
             .np, .np.is-open { transform: none; transition: opacity .2s ease, visibility 0s .2s; }
             .np { opacity: 0; }
@@ -523,6 +588,7 @@
             .list, .list[hidden], .views, .divider, .words, .time, .edge, .scroller, .empty, .resync { transition: none !important; }
             .glow, .state, .resync svg, .play svg { animation: none !important; }
             .is-waiting .play svg { opacity: .5; }
+            .is-round .play::before, .bars i { animation: none !important; }
             .g1 { transform: translate(-34vw, -30vh); } .g2 { transform: translate(38vw, 10vh); } .g3 { transform: translate(0, 46vh); } .g4 { transform: translate(-44vw, 44vh); }
         }
     `;
@@ -532,7 +598,7 @@
     const root = host.attachShadow({ mode: 'open' });
     root.innerHTML = `
         <style>${CSS}</style>
-        <section class="np" role="dialog" data-view="split">
+        <section class="np${isRound ? ' is-round' : ''}" role="dialog" data-view="split">
             <div class="bg" aria-hidden="true">
                 <i class="glow g1"></i><i class="glow g2"></i><i class="glow g3"></i><i class="glow g4"></i>
             </div>
@@ -661,13 +727,16 @@
 
     // ---- Rendering ----
 
+    // Icons on a bright accent (Energize lime) must be dark to stay visible. In the new design the site does so from its amber on.
+    const inkOn = (color) => {
+        const [red, green, blue] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+        return red * 0.299 + green * 0.587 + blue * 0.114 > (isRound ? 110 : 170) ? '#111113' : '#fff';
+    };
     const setStationColors = (stationId) => {
         const colors = STATION_COLORS[stationId] || STATION_COLORS['radiotedu-main'];
         const accent = colors[4];
         host.style.setProperty('--accent', accent);
-        // Icons on a bright accent (Energize lime) must be dark to stay visible.
-        const [red, green, blue] = [1, 3, 5].map((i) => parseInt(accent.slice(i, i + 2), 16));
-        host.style.setProperty('--on-accent', red * 0.299 + green * 0.587 + blue * 0.114 > 170 ? '#111113' : '#fff');
+        host.style.setProperty('--on-accent', inkOn(accent));
     };
 
     // Each station has a logo of its own, made from the station logo set (for dark ground, as the view is dark in both themes).
@@ -730,7 +799,7 @@
                 old.removeAttribute('data-src');
                 box.querySelectorAll('.old').forEach((node, i, all) => { if (i < all.length - 1) node.remove(); }); // skipping quickly must not pile them up
                 box.append(old);
-                const go = () => { old.animate({ opacity: [1, 0] }, { duration: 800, easing: 'ease', fill: 'forwards' }).onfinish = () => old.remove(); };
+                const go = () => { old.animate({ opacity: [1, 0] }, { duration: 400, easing: 'ease', fill: 'forwards' }).onfinish = () => old.remove(); };
                 el.art.hidden = !next;
                 if (next) { el.art.src = next; el.art.decode().then(go, go); } else go();
                 return;
@@ -785,8 +854,8 @@
         markCurrent();
         setStationColors(bar.stationId); showLogo();
         paintBackdrop();
-        const short = (line) => (bar.kind === 'podcast' ? line : window.RadioTEDUSong?.shortLine?.(line, bar.stationId) ?? line);
-        setWords(short(bar.title), short(bar.subtitle));
+        const words = [bar.title, bar.subtitle];
+        setWords(...(bar.kind === 'podcast' ? words : window.RadioTEDUSong?.twoLines?.(...words, bar.stationId) ?? words));
         if (el.art.dataset.src !== bar.artwork) swapCover(bar.artwork);
     };
 
@@ -1389,7 +1458,7 @@
         shutLyrics(!canHaveLyrics(now) || found.get(`${now.subtitle}\n${now.title}`)?.lines.length === 0);
         fadeLine(true);
         showBar();
-        if (deck) showLevel();
+        if (deck) { showLevel(); if (!el.rows.children.length) deck.stations().then(drawList); }
         showHint();
         update();
         launcher.setAttribute('aria-expanded', 'true');
@@ -1532,7 +1601,7 @@
         if (el.rows.children.length !== items.length) {
             el.rows.replaceChildren(...items.map((item) => {
                 const entry = document.createElement('li');
-                entry.innerHTML = '<button type="button"><img alt="" width="44" height="44" loading="lazy" referrerpolicy="no-referrer"><span></span></button>';
+                entry.innerHTML = '<button type="button"><img alt="" width="44" height="44" decoding="async" referrerpolicy="no-referrer"><span></span><b class="bars" aria-hidden="true"><i></i><i></i><i></i></b></button>';
                 const row = entry.firstChild;
                 const own = STATION_COLORS[item.id]?.[4];
                 row.dataset.station = item.id;
@@ -1540,10 +1609,11 @@
                 row.querySelector('img').src = item.artwork;
                 if (own) {
                     row.style.setProperty('--stripe', own);
-                    row.style.setProperty('--row', ROW_COLORS[item.id] || own);
-                    if (item.id === 'radiotedu-spark') row.style.setProperty('--on-row', '#111113'); // lime
+                    row.style.setProperty('--row', (!isRound && ROW_COLORS[item.id]) || own);
+                    if (isRound) row.style.setProperty('--on-row', inkOn(own));
+                    else if (item.id === 'radiotedu-spark') row.style.setProperty('--on-row', '#111113'); // lime
                 }
-                row.addEventListener('click', () => { openList(false, true); if (item.id !== deck.currentId() || !isPlaying()) deck.play(item); });
+                row.addEventListener('click', () => { if (item.id !== deck.currentId() || !isPlaying()) deck.play(item); });
                 return entry;
             }));
         }

@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       RadioTEDU Altbar
  * Description:       Alttaki oynatıcı çubuğunu yeniden düzenler: solda kapak, şarkı, beğen ve market; tam ortada oynat ile önceki/sonraki istasyon; sağda ses, kalite, istasyon listesi mini oynatıcı ve "şimdi çalıyor". RadioTEDU Now Playing ile Mini Player bu eklentinin içindedir. Temaya dokunmaz; devre dışı bırakınca tamamen kalkar.
- * Version:           0.3.8
+ * Version:           0.3.9
  * Requires at least: 5.0
  * Requires PHP:      7.0
  * Author:            RadioTEDU

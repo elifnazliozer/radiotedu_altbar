@@ -1,10 +1,12 @@
 // Altbar önizlemesi: radiotedu.com'un canlı sayfalarını bu bilgisayarda, yeni altbar eklenmiş olarak gösterir.
-//   node onizleme.cjs   →   http://localhost:8290
-// Siteye hiçbir şey yazılmaz: yalnızca okuma (GET/HEAD) istekleri iletilir, çerez gönderilmez. Bu yüzden önizlemede giriş yapılamaz.
+//   node onizleme.cjs        →   http://localhost:8290
+//   node onizleme.cjs yeni   →   http://localhost:8291   (yeni site tasarımı, radiotedu.com/ux-preview)
+// Siteye hiçbir şey yazılmaz: yalnızca okuma (GET/HEAD) istekleri iletilir, senin çerezlerin gönderilmez. Bu yüzden önizlemede giriş yapılamaz.
 const http = require('http'), fs = require('fs'), path = require('path');
 
 const SITE = 'https://radiotedu.com';
-const PORT = Number(process.env.PORT) || 8290;
+const YENI = process.argv.includes('yeni');
+const PORT = Number(process.env.PORT) || (YENI ? 8291 : 8290);
 const PLUGIN = path.join(__dirname, 'radiotedu-altbar');
 const FILES = {
   '/__altbar/radiotedu-altbar.css': 'text/css', '/__altbar/radiotedu-altbar.js': 'text/javascript', '/__altbar/radiotedu-altbar-song.js': 'text/javascript',
@@ -33,7 +35,7 @@ http.createServer(async (req, res) => {
     if (!/^(GET|HEAD)$/.test(req.method)) return send(405, 'application/json', '{"success":false,"error":"Önizlemede kapalı"}');
     if (pathname === '/sw.js') return send(404, 'text/plain', ''); // önizleme önbelleğe takılmasın
 
-    const up = await fetch(SITE + req.url, { method: req.method, redirect: 'manual', headers: { Accept: req.headers.accept || '*/*', 'Accept-Language': 'tr' } });
+    const up = await fetch(SITE + req.url, { method: req.method, redirect: 'manual', headers: { Accept: req.headers.accept || '*/*', 'Accept-Language': 'tr', ...(YENI && { Cookie: 'rt_web_slot=green' }) } });
     const type = up.headers.get('content-type') || 'application/octet-stream';
     const headers = { 'Content-Type': type, 'Cache-Control': /image|font/.test(type) ? 'max-age=3600' : 'no-store' };
     if (up.headers.get('date')) headers.Date = up.headers.get('date'); // sözlerin zamanlaması buna bakar

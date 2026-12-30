@@ -165,11 +165,13 @@
     let song = { key: '', length: 0, clock: null };
     let nextTry = 0;
     let tries = 0;
+    const unlisted = new Set(); // stations the site keeps no record of: asking again is no use
     const loadSong = async (key, stationId, title) => {
         nextTry = Infinity;
         try {
             const response = await fetch(new URL(`stations/${encodeURIComponent(stationId)}/live?player=1`, restBase), { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout?.(12000) });
             const at = performance.now();
+            if (response.status === 404) unlisted.add(stationId);
             const body = response.ok ? await response.json() : null;
             const data = (body && 'data' in body ? body.data : body) || {};
             if (song.key !== key || text(data.track) !== title) return;
@@ -195,7 +197,7 @@
         if (s.kind !== 'station' || !/^[\w-]+$/.test(s.stationId || '') || !restBase) return null;
         const key = `${s.stationId}\n${s.title}`;
         if (song.key !== key) { song = { key, length: 0, clock: null }; nextTry = 0; tries = 0; }
-        if (!song.clock && performance.now() >= nextTry && s.title && s.title !== s.stationName) loadSong(key, s.stationId, s.title);
+        if (!song.clock && performance.now() >= nextTry && !unlisted.has(s.stationId) && s.title && s.title !== s.stationName) loadSong(key, s.stationId, s.title);
         const lag = listenerLag();
         const now = song.clock && lag !== null ? song.clock.base + (performance.now() - song.clock.at) / 1000 - lag : -1;
         // Past the end by a margin means the clock belongs to something else (jingle, wrong start): stop pretending.
@@ -212,8 +214,49 @@
     };
     // For a line that may also be a song: shortened only if it is a station's name. Before anything is chosen (no id) the bar
     // says "RadioTEDU", and its play button starts the main station. Not for podcasts.
-    const STATIONS = ['RadioTEDU Classic', 'RadioTEDU Jazz', 'RadioTEDU Lo-Fi', 'RadioTEDU Rock', 'RadioTEDU Energize', 'RadioTEDU AI English', 'RadioTEDU AI Français'];
-    const shortLine = (line, id) => (line === 'RadioTEDU' && (!id || id === MAIN) ? 'Select' : STATIONS.includes(line) ? shortName(line, id) : line);
+    const STATIONS = ['RadioTEDU Classic', 'RadioTEDU Jazz', 'RadioTEDU Lo-Fi', 'RadioTEDU Rock', 'RadioTEDU Energize', 'RadioTEDU AI English', 'RadioTEDU AI Français', 'RadioTEDU Main Character', 'RadioTEDU Select', 'RadioTEDU Situation'];
+    // Between two songs, and on the AI stations all the time, the broadcast names itself in place of a song. These two do it by another name.
+    const ALIASES = { 'RadioTEDU English': 'AI English', 'RadioTEDU Français': 'AI Français' };
+    const shortLine = (line, id) => (line === 'RadioTEDU' && (!id || id === MAIN) ? 'Select' : STATIONS.includes(line) ? shortName(line, id) : Object.hasOwn(ALIASES, line) ? ALIASES[line] : line);
+    const isStationName = (line) => line === 'RadioTEDU' || STATIONS.includes(line) || Object.hasOwn(ALIASES, line);
+    // Title and the line below it, which does not say the same once more. For the first moment after a change of station the new site
+    // design writes the station's name above "artist - song": the song takes its place at once, rather than half a second later.
+    const NAMES = new Set([...STATIONS.map((line) => shortName(line)), ...Object.values(ALIASES)]);
+    const twoLines = (title, subtitle, id) => {
+        const [first, second] = [shortLine(title, id), shortLine(subtitle, id)];
+        const both = NAMES.has(first) && /^(.+?) - (.+)$/.exec(second);
+        if (both) return [both[2], both[1]];
+        return [first, first && first === second ? (/^en/i.test(document.documentElement.lang) ? 'Live radio' : 'Canlı yayın') : second];
+    };
 
-    Object.defineProperty(window, 'RadioTEDUSong', { value: Object.freeze({ coverColors, getTime, isSameSong, shortName, shortLine }) });
+    // ---- What the other stations are playing ----
+    // The site answers for one station at a time, slowly, and at most 120 times a minute for everybody behind the same address (a whole campus,
+    // perhaps). So nothing is asked before somebody is about to look, three at a time, and not again while the last answer is younger than `age`.
+    const playing = new Map(); // station id -> { title, artist, artwork, at }, title '' while no song is known
+    const asked = new Map(); // station id -> when
+    let restUntil = 0;
+    const onAir = (id) => playing.get(id) || null;
+    const lookOnAir = async (ids, tell, age = 20000) => {
+        const queue = ids.filter((id) => /^[\w-]+$/.test(id) && !unlisted.has(id) && !(performance.now() - asked.get(id) < age));
+        queue.forEach((id) => asked.set(id, performance.now()));
+        const work = async () => {
+            for (let id = queue.shift(); id && restBase && performance.now() >= restUntil; id = queue.shift()) {
+                try {
+                    const response = await fetch(new URL(`stations/${encodeURIComponent(id)}/live?player=1`, restBase), { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout?.(12000) });
+                    if (response.status === 404) unlisted.add(id);
+                    if (response.status === 429) restUntil = performance.now() + 60000;
+                    if (!response.ok) continue;
+                    const body = await response.json();
+                    const data = (body && 'data' in body ? body.data : body) || {};
+                    const title = isStationName(text(data.track)) ? '' : text(data.track);
+                    playing.set(id, { title, artist: text(data.artist), artwork: title && typeof data.artwork_url === 'string' ? data.artwork_url : '', at: performance.now() });
+                    tell?.(id);
+                } catch { /* the station's logo stays */ }
+            }
+        };
+        await Promise.all([work(), work(), work()]);
+        queue.forEach((id) => asked.delete(id)); // not asked after all
+    };
+
+    Object.defineProperty(window, 'RadioTEDUSong', { value: Object.freeze({ coverColors, getTime, isSameSong, shortName, shortLine, isStationName, twoLines, onAir, lookOnAir }) });
 })();

@@ -5,9 +5,10 @@
  *
  * 1. Reading the song from the stream fails now and then, and the answer then has no song. The last one is kept for a moment.
  * 2. radiotedu-core takes the moment it first saw a song for its start. The change really happened somewhere between the
- *    last sight of the song before and the first sight of this one, and nearer to the second: in all five changes measured
- *    against the stream itself (December 2026) the middle was 1 to 5 seconds early. The more often anyone
- *    asks, the closer it gets. If nobody was asking, the start is unknown, and track_start_known says so.
+ *    last sight of the song before and the first sight of this one: a quarter of that time is taken off, and one second more.
+ *    That second comes from listening to 15 changes on four stations (30 December 2026): a song is heard half a second before
+ *    its title comes, and without it the lyrics were 1.2 seconds late on average, up to 3.6, and never as much too early.
+ *    The more often anyone asks, the closer it gets. If nobody was asking, the start is unknown, and track_start_known says so.
  * 3. radiotedu-core keeps each answer for a few seconds. One of them once got stuck in the database for months, and with it the
  *    question that catches the next song. An answer that old is thrown away before it is given again.
  */
@@ -50,7 +51,7 @@ function radiotedu_ab_live_clock( $state, array $payload, $now ) {
 			'before'  => $state ? $state['key'] : '',
 			'since'   => $checked,
 			'seen'    => $checked,
-			'started' => $known ? $first - (int) round( $gap / 4 ) : $first,
+			'started' => $known ? $first - 1 - (int) round( $gap / 4 ) : $first,
 			'known'   => $known,
 			'song'    => array(),
 		);
