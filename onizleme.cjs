@@ -9,7 +9,7 @@ const YENI = process.argv.includes('yeni');
 const PORT = Number(process.env.PORT) || (YENI ? 8291 : 8290);
 const PLUGIN = path.join(__dirname, 'radiotedu-altbar');
 const FILES = {
-  '/__altbar/radiotedu-altbar.css': 'text/css', '/__altbar/radiotedu-altbar.js': 'text/javascript', '/__altbar/radiotedu-altbar-song.js': 'text/javascript',
+  '/__altbar/radiotedu-altbar.css': 'text/css', '/__altbar/radiotedu-altbar.js': 'text/javascript', '/__altbar/radiotedu-altbar-song.js': 'text/javascript', '/__altbar/radiotedu-altbar-chapters.js': 'text/javascript',
   '/__altbar/nowplaying/radiotedu-nowplaying.js': 'text/javascript', '/__altbar/miniplayer/radiotedu-miniplayer.js': 'text/javascript',
   '/__altbar/nowplaying/radiotedu-nowplaying-view.js': 'text/javascript', '/__altbar/miniplayer/radiotedu-miniplayer-window.js': 'text/javascript',
 };

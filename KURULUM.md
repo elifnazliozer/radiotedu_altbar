@@ -1,4 +1,4 @@
-# RadioTEDU Altbar (örnek sürüm 0.3.11)
+# RadioTEDU Altbar (örnek sürüm 0.3.13)
 
 ## Bu bilgisayarda denemek
 
@@ -8,7 +8,7 @@
 ## Siteye kurmak
 
 1. Sitedeki ayrı **RadioTEDU Now Playing** eklentisini devre dışı bırak: aynısı altbarın içinde (`nowplaying/`). Ayrı **RadioTEDU Mini Player** eklentisini de kapat; açık kalırsa altbar onun yerine kendi içindekini yükler.
-2. `radiotedu-altbar-0.3.11.zip` dosyasını WordPress'e yükle ve etkinleştir.
+2. `radiotedu-altbar-0.3.13.zip` dosyasını WordPress'e yükle ve etkinleştir.
 3. WP Fastest Cache'te **"Önbelleği ve küçültülmüş CSS/JS dosyalarını sil"** seçeneğini kullan. Yalnızca önbelleği silmek yetmeyebilir: site CSS'leri tek dosyada birleştirir, altbarın eski görünümü orada kalabilir.
 
 Kaldırmak için devre dışı bırakmak yeterli; temada hiçbir dosya değişmez.
@@ -29,3 +29,5 @@ Kaldırmak için devre dışı bırakmak yeterli; temada hiçbir dosya değişme
 - Now Playing açılınca alt bar gider, düğmeler kapağın altında durur. Bilgisayarda sağ üstteki düğmeyle alt bara dönülebilir: o zaman bar fare oynayınca gelir, durunca gider. Seçim tarayıcıda hatırlanır (`rt_np_bar`); düğmeyi tanıtan baloncuk ilk 3 açılışta 7 saniye görünür, düğme bir kez kullanılınca bir daha çıkmaz; telefonda düğmeler hep kapağın altındadır.
 - Şarkının başlangıcını kimse görmediyse süre bilinmez: çizgide "Canlı" yazar, sonraki şarkıda düzelir. Site bir adresten dakikada en çok 120 soru kabul eder; sınıra yaklaşınca eklenti kendi sorularını keser.
 - `nowplaying/live-clock.php`, sitenin önbelleğinde takılıp kalan şarkı cevabını kendisi siler (Rock'ta 3 Eylül 2026'dan beri takılıydı).
+- Podcast bölümleri: bölümün açıklamasında zaman listesi varsa (`02:25 Başlık` ya da `00:15 – 01:29 Başlık`, ilki 0:00) zaman çubuğu bölünür, çalan bölümün adı ve bölüm listesi düğmesi çıkar. Liste yoksa hiçbir şey görünmez. Yeni podcast'lerde de kendiliğinden çalışır. Kaydın bitişinden sonraya yazılmış bölümler listeye alınmaz; böyle kayıtlarda öteki süreler de kaymış olabilir, açıklama düzeltilince düzelir. Kod `radiotedu-altbar-chapters.js` dosyasında, ilk podcast çalınca iner.
+- Altbar siyahtır. Sitenin `ux-brand.css` dosyası 31 Aralık 2026'dan beri onu laciverte boyar; CSS dosyasında `html body.ux-body` ile başlayan dört kural bunu geri alır. Lacivert istenirse o dört kuralı silmek yeter.

@@ -288,6 +288,26 @@
 .rt-ab:not(.is-playing, .is-buffering) .rt-ab-eq::before { content: ""; width: 13px; height: 16px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
 @keyframes rt-ab-eq { from { transform: scaleY(.25); } to { transform: scaleY(1); } }
 
+/* ---- A podcast's chapters (radiotedu-altbar-chapters.js) ---- */
+.rt-ab-chapters { position: relative; order: 4; }
+.rt-ab-chapters[hidden] { display: none; }
+/* A podcast has one quality and nothing to buy: those buttons leave their place to the chapters. */
+.rt-ab.has-chapters .rt-player__actions > :is(.rt-player__quality, .rt-player__quality[hidden], .rt-ab-more) { display: none !important; }
+/* So do the shop and the word "Podcast", to the name of the chapter that is on. */
+.rt-ab.has-chapters .rt-ab-left > :is(.rt-player__store, .rt-player__store[hidden]), .rt-ab.has-chapters .rt-player__eyebrow { display: none !important; }
+/* The line is cut in the colour of the card, where the middle of the handle will be. */
+.rt-ab-cuts { position: absolute; inset: 0 7px; pointer-events: none; }
+.rt-ab-seek .rt-ab-cuts i { left: calc(var(--at) * 100% - 1px); width: 2px; height: 4px; border-radius: 0 !important; background: var(--ab-ink); }
+.rt-ab-chapter-tip { position: absolute; z-index: 3; bottom: calc(100% + 8px); transform: translateX(-50%); width: max-content; max-width: min(320px, 100vw - 32px); padding: 7px 12px; border: 1px solid var(--ab-line); background: var(--ab-ink); color: #fff; font-size: .8rem; line-height: 1.35; font-weight: 700; text-align: center; box-shadow: 0 10px 32px rgba(0, 0, 0, .45); pointer-events: none; visibility: hidden; opacity: 0; transition: opacity .12s; }
+.rt-ab-chapter-tip.is-on { visibility: visible; opacity: 1; }
+.rt-ab .rt-ab-chapters .rt-ab-list { right: 0; } /* on phones too, where the stations' list hangs over */
+.rt-ab .rt-ab-chapters .rt-ab-list ul { max-height: min(280px, 100vh - 180px); scroll-snap-type: none; }
+.rt-ab .rt-ab-chapters .rt-ab-list li button { grid-template-columns: 48px minmax(0, 1fr) 20px; min-height: 44px; font-size: .86rem; line-height: 1.3; }
+.rt-ab .rt-ab-chapters .rt-ab-list li button::before { display: none; }
+.rt-ab .rt-ab-chapters .rt-ab-list li span { white-space: normal; }
+.rt-ab-chapters time { color: var(--ab-muted); font-size: .78rem; font-variant-numeric: tabular-nums; }
+.rt-ab-chapters [aria-current="true"] time { color: inherit; }
+
 /* ---- Narrower screens ---- */
 @media (max-width: 960px) {
     .rt-ab .rt-ab-left .rt-player__store, .rt-ab .rt-ab-left .rt-player__store[hidden], .rt-ab .rt-player__quality, .rt-ab .rt-player__quality[hidden] { display: none !important; }
@@ -341,6 +361,12 @@
     --ab-r3: var(--rt-ab-r3); /* labels */
     --ab-pad: 8px;           /* from the edge of the card to the cover */
 }
+/* The bar stays black. Since 31 December 2026 the site's ux-brand.css paints it navy, with greys, line and reds to match (body.ux-body .rt-player.rt-ab.rt-ab);
+   these take all of that back, and outweigh it by the one "html" in front. For the navy bar delete the next four rules. */
+html body.ux-body .rt-player.rt-ab.rt-ab { --ab-ink: var(--surface-player, #121218); --ab-rest: #b9b9c1; --ab-muted: #b9b9b4; --ab-line: rgba(255, 255, 255, .14); }
+html body.ux-body .rt-player.rt-ab.rt-ab .rt-ab-tint i { opacity: .38; }
+html body.ux-body .rt-player.rt-ab.rt-ab .rt-player__eyebrow { color: #ff4d54; }
+html body.ux-body .rt-player.rt-ab.rt-ab .rt-ab-left [data-rt-player-favorite].rt-icon-button.is-active:is(*, :hover) { color: var(--ab-red) !important; }
 .ux-body .rt-ab .rt-ab-card { border-radius: var(--ab-r); box-shadow: 0 12px 32px rgba(0, 0, 0, .45); }
 .ux-body .rt-ab .rt-ab-tint { border-radius: inherit; }
 .ux-body .rt-ab .rt-player__status { padding: 8px 14px; border-radius: var(--ab-r2); background: var(--ab-red); }
@@ -409,6 +435,10 @@
 .ux-body .rt-ab .rt-badge-flac { border-radius: var(--ab-r3) !important; }
 .ux-body .rt-ab .rt-ab-tiers { border-radius: var(--ab-r2); overflow: hidden; }
 .ux-body .rt-ab .rt-ab-buy button { border-radius: var(--ab-r2); }
+
+.ux-body .rt-ab .rt-ab-chapter-tip { border-radius: var(--ab-r2); }
+.ux-body .rt-ab .rt-ab-chapters .rt-ab-list li [aria-current="true"] { background: rgba(255, 255, 255, .09); }
+.ux-body .rt-ab .rt-ab-chapters .rt-ab-list li [aria-current="true"] :is(time, .rt-ab-eq) { color: #ff4d54; }
 
 /* Sliders: round ends and a round handle */
 .ux-body .rt-ab .rt-ab-track::before, .ux-body .rt-ab .rt-ab-track i { border-radius: 2px; }

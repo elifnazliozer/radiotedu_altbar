@@ -688,6 +688,10 @@
             const full = all.length ? `${text}: ${short(neighbour(step))}` : text;
             if (button.title !== full) name(button, full);
         });
+        if (player.dataset.kind === 'podcast' && !hadPodcast) {
+            hadPodcast = true;
+            lateChapters.get().catch(() => { hadPodcast = false; });
+        }
         markCurrent();
         if (player.dataset.abStation !== currentId()) player.dataset.abStation = currentId(); // for its colour
         setKeys();
@@ -734,6 +738,8 @@
     };
     const lateView = late('nowplaying/radiotedu-nowplaying-view.js', () => window.__radioteduNowPlaying === true);
     const lateMini = late('miniplayer/radiotedu-miniplayer-window.js', () => window.__radioteduMiniPlayer === true);
+    const lateChapters = late('radiotedu-altbar-chapters.js', () => Boolean(window.RadioTEDUChapters));
+    let hadPodcast = false;
     const lateSign = (body, width) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
     const viewButton = make('button', 'rt-icon-button rt-np-launch', lateSign('<path d="m6 15 6-6 6 6"/>', 2));
     viewButton.setAttribute('aria-expanded', 'false');
